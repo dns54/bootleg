@@ -133,7 +133,7 @@ the licence texts are in `LICENSES/`.
 
 | Files | Licence |
 |---|---|
-| Nix code | MIT |
+| Nix code, build scripts | MIT |
 | Docs, logo (`assets/logo.png`) | CC-BY-4.0 |
 | coreboot and board patches | GPL-2.0-only |
 | EDK2 patches | BSD-2-Clause-Patent |

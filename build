@@ -1,0 +1,190 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+
+NIX_VERSION=2.36.1
+NIX_IMAGE="nixos/nix:$NIX_VERSION"
+NIX_VOLUME="bootleg-nix-$NIX_VERSION"
+NIX_CONFIG='experimental-features = nix-command flakes
+accept-flake-config = true
+sandbox = false
+filter-syscalls = false'
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ./build <target> [nix-build-args...]   Build .#<target> into out/<target>/
+  ./build nix <args...>                  Run any nix command in the build environment
+  ./build shell                          Open an interactive shell with nix
+  ./build clean                          Remove out/ and the container nix volume
+
+Targets:
+EOF
+  for dir in "$root"/boards/*/; do
+    [ -d "$dir" ] || continue
+    board=$(basename "$dir")
+    printf '  %s\n  %s-capsule\n' "$board" "$board"
+  done
+  cat <<'EOF'
+
+Environment:
+  CONTAINER_RUNTIME   Container CLI to use (default: auto-detect docker or podman)
+  BOOTLEG_CONTAINER   Set to 1 to force container execution even on x86_64-linux with nix
+EOF
+}
+
+use_native_nix() {
+  [ "${BOOTLEG_CONTAINER:-0}" != 1 ] \
+    && [ "$(uname -s)" = Linux ] \
+    && [ "$(uname -m)" = x86_64 ] \
+    && command -v nix >/dev/null 2>&1
+}
+
+container_runtime() {
+  if [ -n "${CONTAINER_RUNTIME:-}" ]; then
+    printf '%s\n' "$CONTAINER_RUNTIME"
+  elif command -v docker >/dev/null 2>&1; then
+    printf 'docker\n'
+  elif command -v podman >/dev/null 2>&1; then
+    printf 'podman\n'
+  else
+    printf 'error: need docker, podman, or native x86_64-linux nix\n' >&2
+    exit 1
+  fi
+}
+
+run_container() {
+  mount_mode=$1
+  tty_mode=$2
+  shift 2
+
+  rt=$(container_runtime)
+  set -- --rm --init \
+    --platform linux/amd64 \
+    --security-opt label=disable \
+    -v "$NIX_VOLUME:/nix" \
+    -v "$root:/src:$mount_mode" \
+    -w /src \
+    -e "NIX_CONFIG=$NIX_CONFIG" \
+    -e GIT_CONFIG_COUNT=1 \
+    -e GIT_CONFIG_KEY_0=safe.directory \
+    -e 'GIT_CONFIG_VALUE_0=*' \
+    "$NIX_IMAGE" "$@"
+
+  if [ "$tty_mode" = interactive ]; then
+    if [ -t 0 ] && [ -t 1 ]; then
+      set -- -i -t "$@"
+    elif [ -t 0 ]; then
+      set -- -i "$@"
+    fi
+  fi
+
+  "$rt" run "$@"
+}
+
+cmd_build() {
+  target=${1#.#}
+  shift
+  case $target in
+    ''|-*|*/*|*..*)
+      printf 'error: invalid target: %s\n' "$target" >&2
+      exit 1
+      ;;
+  esac
+
+  out_dir="$root/out/$target"
+
+  if use_native_nix; then
+    mkdir -p "$root/out"
+    tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
+    trap 'chmod -R u+w "$tmp" 2>/dev/null || :; rm -rf "$tmp"' EXIT INT TERM
+    (cd "$root" && nix --extra-experimental-features 'nix-command flakes' --accept-flake-config \
+      build --no-write-lock-file --out-link "$tmp/.result" ".#$target" "$@")
+    src=$(readlink -f "$tmp/.result")
+    rm -f "$tmp/.result"
+    if [ -d "$src" ]; then
+      cp -R "$src/." "$tmp/"
+    else
+      cp "$src" "$tmp/"
+    fi
+    chmod -R u+w "$tmp"
+  else
+    run_container ro interactive sh -c '
+      target=$1; shift
+      mkdir -p /nix/var/nix/gcroots/bootleg
+      exec nix build --no-write-lock-file --out-link "/nix/var/nix/gcroots/bootleg/$target" ".#$target" "$@"
+    ' _ "$target" "$@"
+
+    mkdir -p "$root/out"
+    tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
+    trap 'chmod -R u+w "$tmp" 2>/dev/null || :; rm -rf "$tmp"' EXIT INT TERM
+    run_container ro raw sh -c '
+      p=$(readlink -f "/nix/var/nix/gcroots/bootleg/$1")
+      if [ -d "$p" ]; then
+        exec tar --mode=u+w -C "$p" -cf - .
+      else
+        exec tar --mode=u+w -C "$(dirname "$p")" -cf - "$(basename "$p")"
+      fi
+    ' _ "$target" | tar -C "$tmp" -xf -
+  fi
+
+  chmod 755 "$tmp"
+  if [ -e "$out_dir" ]; then
+    chmod -R u+w "$out_dir"
+    rm -rf "$out_dir"
+  fi
+  mv "$tmp" "$out_dir"
+  trap - EXIT INT TERM
+
+  printf '\nBuilt artifacts in out/%s/:\n' "$target"
+  ls -la "$out_dir"
+}
+
+cmd_nix() {
+  if [ $# -eq 0 ]; then
+    printf 'error: missing nix arguments (e.g. ./build nix flake show)\n' >&2
+    exit 1
+  fi
+  if use_native_nix; then
+    cd "$root"
+    exec nix --extra-experimental-features 'nix-command flakes' --accept-flake-config "$@"
+  else
+    run_container rw interactive nix "$@"
+  fi
+}
+
+cmd_shell() {
+  if use_native_nix; then
+    cd "$root"
+    exec "${SHELL:-sh}" "$@"
+  else
+    run_container rw interactive bash "$@"
+  fi
+}
+
+cmd_clean() {
+  if [ -d "$root/out" ]; then
+    chmod -R u+w "$root/out"
+    rm -rf "$root/out"
+  fi
+  if rt=$(container_runtime 2>/dev/null); then
+    if "$rt" volume inspect "$NIX_VOLUME" >/dev/null 2>&1; then
+      "$rt" volume rm "$NIX_VOLUME" >/dev/null
+    fi
+  fi
+}
+
+if [ $# -eq 0 ]; then
+  usage
+  exit 1
+fi
+
+case $1 in
+  -h|--help|help) usage ;;
+  nix) shift; cmd_nix "$@" ;;
+  shell) shift; cmd_shell "$@" ;;
+  clean) cmd_clean ;;
+  *) cmd_build "$@" ;;
+esac

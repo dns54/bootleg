@@ -26,6 +26,14 @@ Generic steps: [building](building.md), [installing](install.md), [updates](upda
 
 ## Get the image
 
+With Docker or Podman (macOS and Linux, no Nix install needed):
+
+```sh
+./build optiplex-3050
+```
+
+Or with Nix directly:
+
 ```sh
 nix build .#optiplex-3050
 ```

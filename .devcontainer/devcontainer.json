@@ -1,0 +1,26 @@
+{
+  "name": "bootleg",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "runArgs": [
+    "--platform=linux/amd64"
+  ],
+  "features": {
+    "ghcr.io/devcontainers/features/nix:1": {
+      "version": "2.36.1",
+      "extraNixConfig": "experimental-features = nix-command flakes,accept-flake-config = true,filter-syscalls = false,trusted-users = root vscode"
+    }
+  },
+  "mounts": [
+    "source=bootleg-devcontainer-nix-2.36.1,target=/nix,type=volume"
+  ],
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "jnoortheen.nix-ide"
+      ]
+    }
+  }
+}
