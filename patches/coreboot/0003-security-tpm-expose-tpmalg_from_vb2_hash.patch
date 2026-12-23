@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Sun, 8 Jun 2025 21:22:40 +0300
-Subject: [PATCH 03/29] security/tpm: expose tpmalg_from_vb2_hash()
+Subject: [PATCH 03/26] security/tpm: expose tpmalg_from_vb2_hash()
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -20,7 +20,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  2 files changed, 20 insertions(+), 19 deletions(-)
 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index a69c5159b5..46ce4f0d19 100644
+index 934d317a60f..d02d9eb79f8 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -22,23 +22,6 @@
@@ -66,7 +66,7 @@ index a69c5159b5..46ce4f0d19 100644
  
  	tce->data_length = htole32(sizeof(tce->data));
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
-index 2d802f0bc5..1015295b20 100644
+index 6d40b0a0b09..bc4f6d46757 100644
 --- a/src/security/tpm/tspi/logs.h
 +++ b/src/security/tpm/tspi/logs.h
 @@ -3,6 +3,7 @@
@@ -77,7 +77,7 @@ index 2d802f0bc5..1015295b20 100644
  #include <stdint.h>
  #include <vb2_api.h>
  
-@@ -51,4 +52,21 @@ void tpm2_log_add_table_entry(const char *name, const uint32_t pcr,
+@@ -54,4 +55,21 @@ void tpm2_log_add_table_entry(const char *name, const uint32_t pcr,
  			      const size_t digest_len);
  void tpm2_log_dump(void);
  

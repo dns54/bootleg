@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Micha=C5=82=20=C5=BBygowski?= <michal.zygowski@3mdeb.com>
 Date: Sun, 22 Mar 2026 23:15:47 +0100
-Subject: [PATCH 13/29] security/tpm/Kconfig: Fix TPM 1.2 log only digest
+Subject: [PATCH 12/26] security/tpm/Kconfig: Fix TPM 1.2 log only digest
  algorithms
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -26,7 +26,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index b11b009085..1708bd2685 100644
+index b11b009085a..1708bd2685f 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
 @@ -107,6 +107,7 @@ config TPM_LOG_TCG

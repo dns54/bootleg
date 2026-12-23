@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 04:06:49 +0200
-Subject: [PATCH 17/29] payloads/external/edk2: Don't set
+Subject: [PATCH 16/26] payloads/external/edk2: Don't set
  PcdCapsuleOnDiskConnectBootDevice
 
 Commit a2b77d9b03 ("payloads/external/edk2: Connect boot device for
@@ -22,10 +22,10 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 1 deletion(-)
 
 diff --git a/payloads/external/edk2/Makefile b/payloads/external/edk2/Makefile
-index 768bce5320..7515db5ec9 100644
+index a6dd57d0891..da8ab36d127 100644
 --- a/payloads/external/edk2/Makefile
 +++ b/payloads/external/edk2/Makefile
-@@ -152,7 +152,6 @@ BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleEmbeddedDriverSuppor
+@@ -155,7 +155,6 @@ BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleEmbeddedDriverSuppor
  endif
  ifeq ($(CONFIG_DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT),y)
  BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleOnDiskSupport=TRUE

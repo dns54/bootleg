@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Mon, 15 Dec 2025 21:34:14 +0200
-Subject: [PATCH 10/29] security/vboot/tpm_common.c: support multiple banks
+Subject: [PATCH 09/26] security/vboot/tpm_common.c: support multiple banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -20,7 +20,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 22 insertions(+), 7 deletions(-)
 
 diff --git a/src/security/vboot/tpm_common.c b/src/security/vboot/tpm_common.c
-index 1f7bd3c172..04a7dc3180 100644
+index 1f7bd3c1729..04a7dc31805 100644
 --- a/src/security/vboot/tpm_common.c
 +++ b/src/security/vboot/tpm_common.c
 @@ -25,7 +25,7 @@ tpm_result_t vboot_setup_tpm(struct vb2_context *ctx)

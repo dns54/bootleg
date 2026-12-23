@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Sat, 13 Dec 2025 16:47:57 +0200
-Subject: [PATCH 09/29] security/tpm: stop using fixed-size entries in TPM 2.0
+Subject: [PATCH 08/26] security/tpm: stop using fixed-size entries in TPM 2.0
  log
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -27,12 +27,12 @@ Link: https://github.com/Dasharo/coreboot/commit/57cc536cd0f84211a6df671a77fde0f
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  src/security/tpm/tpm2_log_serialized.h |  64 ++----
- src/security/tpm/tspi/log-tpm2.c       | 293 +++++++++++++++++--------
+ src/security/tpm/tspi/log-tpm2.c       | 298 +++++++++++++++++--------
  src/security/tpm/tspi/logs.h           |  17 ++
- 3 files changed, 239 insertions(+), 135 deletions(-)
+ 3 files changed, 242 insertions(+), 137 deletions(-)
 
 diff --git a/src/security/tpm/tpm2_log_serialized.h b/src/security/tpm/tpm2_log_serialized.h
-index aaaf576eca..cc655b4b9f 100644
+index aaaf576eca3..cc655b4b9f8 100644
 --- a/src/security/tpm/tpm2_log_serialized.h
 +++ b/src/security/tpm/tpm2_log_serialized.h
 @@ -9,62 +9,36 @@
@@ -118,7 +118,7 @@ index aaaf576eca..cc655b4b9f 100644
  
  #endif
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index adc0ea0fe1..0922c12967 100644
+index c6eefba7173..5b0bdbc0ebb 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -12,6 +12,7 @@
@@ -178,7 +178,7 @@ index adc0ea0fe1..0922c12967 100644
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
  		if (tclt)
-@@ -47,132 +77,223 @@ void *tpm2_log_cbmem_init(void)
+@@ -47,138 +77,229 @@ void *tpm2_log_cbmem_init(void)
  		hdr = &tclt->header;
  
  		hdr->event_type = htole32(EV_NO_ACTION);
@@ -463,8 +463,16 @@ index adc0ea0fe1..0922c12967 100644
 +	return le16toh(get_log_bottom(tclt)->num_entries);
  }
  
+ uint16_t tpm2_preram_log_capacity(void)
+ {
+-	return MIN((REGION_SIZE(tpm_log) - sizeof(struct tpm_2_log_table)) /
+-		   sizeof(struct tpm_2_log_entry), (size_t)MAX_TPM_LOG_ENTRIES);
++	return (REGION_SIZE(tpm_log) - sizeof(struct tpm_2_log_table) -
++		sizeof(struct tpm_2_log_bottom)) / (4 * sizeof(uint32_t));
+ }
+ 
  void tpm2_preram_log_clear(void)
-@@ -180,37 +301,29 @@ void tpm2_preram_log_clear(void)
+@@ -186,37 +307,30 @@ void tpm2_preram_log_clear(void)
  	printk(BIOS_INFO, "TPM LOG: clearing the log\n");
  	/*
  	 * Pre-RAM log is only for internal use and isn't exported anywhere, hence it's header
@@ -472,7 +480,7 @@ index adc0ea0fe1..0922c12967 100644
 +	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
--	tclt->vendor.max_entries = htole16(MAX_TPM_LOG_ENTRIES);
+-	tclt->vendor.max_entries = htole16(tpm2_preram_log_capacity());
 -	tclt->vendor.num_entries = htole16(0);
 +	tclt->header.num_of_algorithms = htole32(1);
 +
@@ -509,7 +517,8 @@ index adc0ea0fe1..0922c12967 100644
 -
 -		tce->data_length = from_log->entries[i].data_length;
 -		memcpy(tce->data, from_log->entries[i].data, sizeof(tce->data));
-+	if (le16toh(to_bottom->max_offset) < le16toh(from_bottom->next_offset)) {
++	if (le16toh(from_bottom->next_offset) > le16toh(from_bottom->max_offset) ||
++	    le16toh(to_bottom->max_offset) < le16toh(from_bottom->next_offset)) {
 +		printk(BIOS_WARNING,
 +		       "TPM LOG: not enough space at destination to copy event log entries!\n");
 +		return;
@@ -520,10 +529,10 @@ index adc0ea0fe1..0922c12967 100644
 +	to_bottom->next_offset = from_bottom->next_offset;
  }
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
-index af4dec04d0..f0481c7aed 100644
+index 71f81148c82..6085100d62c 100644
 --- a/src/security/tpm/tspi/logs.h
 +++ b/src/security/tpm/tspi/logs.h
-@@ -62,4 +62,21 @@ static inline uint16_t tpm2_alg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
+@@ -65,4 +65,21 @@ static inline uint16_t tpm2_alg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
  	}
  }
  

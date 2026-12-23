@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+Date: Mon, 9 Nov 2026 23:56:30 +0200
+Subject: [PATCH 15/26] payloads/edk2: Use a pre-populated tree that is not a
+ git checkout
+
+The EDK2 rule always fetches and checks out a git revision, which
+fails in sandboxed builds without network access, such as Nix. If
+the tree in the workspace has no .git, use it as is.
+
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ payloads/external/edk2/git_obtain.bash | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/payloads/external/edk2/git_obtain.bash b/payloads/external/edk2/git_obtain.bash
+index 384a6e9684b..906112c7aeb 100755
+--- a/payloads/external/edk2/git_obtain.bash
++++ b/payloads/external/edk2/git_obtain.bash
+@@ -20,6 +20,10 @@ REMOTE="$1"
+ DEST="$2"
+ REF="$3"
+ 
++if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
++	exit 0
++fi
++
+ mkdir -p "$DEST"
+ cd "$DEST"
+ 

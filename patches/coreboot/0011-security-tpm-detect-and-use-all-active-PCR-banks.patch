@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 16 Dec 2025 01:05:58 +0200
-Subject: [PATCH 12/29] security/tpm: detect and use all active PCR banks
+Subject: [PATCH 11/26] security/tpm: detect and use all active PCR banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -44,7 +44,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  5 files changed, 283 insertions(+), 39 deletions(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index d93d2a05e9..b11b009085 100644
+index d93d2a05e97..b11b009085a 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
 @@ -119,22 +119,20 @@ config TPM_LOG_TPM2
@@ -79,10 +79,10 @@ index d93d2a05e9..b11b009085 100644
  config TPM_MEASURED_BOOT_INIT_BOOTBLOCK
  	bool
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index 3d406ef76b..46fc0eb23c 100644
+index 4d09aa72a0e..d178f354131 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -43,36 +43,20 @@ static inline bool tpm_log_use_tpm2_format(void)
+@@ -41,36 +41,20 @@ static inline bool tpm_log_use_tpm2_format(void)
  }
  
  /**
@@ -126,7 +126,7 @@ index 3d406ef76b..46fc0eb23c 100644
  }
  
  /**
-@@ -169,6 +153,15 @@ static inline void tpm_log_add_table_entry(const char *name, const uint32_t pcr,
+@@ -178,6 +162,15 @@ static inline void tpm_log_add_table_entry(const char *name, const uint32_t pcr,
  		tpm2_log_add_table_entry(name, pcr, digests);
  }
  
@@ -143,10 +143,10 @@ index 3d406ef76b..46fc0eb23c 100644
   * Dump TPM log entries on console
   */
 diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
-index 343359ad41..9fa171cf1d 100644
+index 450a8158e07..765ca03eb9a 100644
 --- a/src/security/tpm/tspi/crtm.c
 +++ b/src/security/tpm/tspi/crtm.c
-@@ -184,6 +184,13 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
+@@ -215,6 +215,13 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
  		return TPM_CB_FAIL;
  	}
  
@@ -161,7 +161,7 @@ index 343359ad41..9fa171cf1d 100644
  	i = 0;
  	while (!tpm_log_get(i++, &pcr, digests, &event_name)) {
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 0922c12967..54926f80de 100644
+index 5b0bdbc0ebb..8d41d189061 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -29,11 +29,50 @@ struct log_event {
@@ -358,7 +358,7 @@ index 0922c12967..54926f80de 100644
  /* The function assumes output buffer has enough space for the new event. */
  static void write_log_event(struct obuf *ob,
  			    const void *data,
-@@ -304,7 +436,7 @@ void tpm2_preram_log_clear(void)
+@@ -310,7 +442,7 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
@@ -367,7 +367,7 @@ index 0922c12967..54926f80de 100644
  
  	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
  	bottom->num_entries = 0;
-@@ -327,3 +459,115 @@ void tpm2_log_copy_entries(const void *from, void *to)
+@@ -334,3 +466,115 @@ void tpm2_log_copy_entries(const void *from, void *to)
  	to_bottom->num_entries = from_bottom->num_entries;
  	to_bottom->next_offset = from_bottom->next_offset;
  }
@@ -484,10 +484,10 @@ index 0922c12967..54926f80de 100644
 +	       le16toh(bottom->max_offset) - obuf_nr_written(&ob));
 +}
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
-index f0481c7aed..5b3d40475f 100644
+index 6085100d62c..7ba71ab7904 100644
 --- a/src/security/tpm/tspi/logs.h
 +++ b/src/security/tpm/tspi/logs.h
-@@ -43,7 +43,9 @@ void tpm2_log_copy_entries(const void *from, void *to);
+@@ -46,7 +46,9 @@ void tpm2_log_copy_entries(const void *from, void *to);
  int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char **event_name);
  void tpm2_log_add_table_entry(const char *name, const uint32_t pcr,
  			      const struct tpm_digest *digests);

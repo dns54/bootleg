@@ -92,7 +92,7 @@ let
     src = source;
     strictDeps = true;
     inherit depsBuildBuild;
-    postPatch = "patchShebangs util payloads/external/edk2/workspace/mrchromebox/BaseTools";
+    postPatch = "patchShebangs util payloads/external/edk2/git_obtain.bash payloads/external/edk2/workspace/mrchromebox/BaseTools";
     configurePhase = boardConfig + "make olddefconfig";
     buildPhase = "make build/UEFIPAYLOAD.fd";
     installPhase = "cp build/UEFIPAYLOAD.fd $out";

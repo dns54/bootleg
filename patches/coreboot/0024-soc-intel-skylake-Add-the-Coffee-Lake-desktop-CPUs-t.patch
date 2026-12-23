@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 20:30:00 +0200
-Subject: [PATCH 27/29] soc/intel/skylake: Add the Coffee Lake desktop CPUs to
+Subject: [PATCH 24/26] soc/intel/skylake: Add the Coffee Lake desktop CPUs to
  the VR tables
 
 Coffee Lake desktop CPUs also run on 100/200-series boards. The VR
@@ -20,7 +20,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 81 insertions(+)
 
 diff --git a/src/soc/intel/skylake/vr_config.c b/src/soc/intel/skylake/vr_config.c
-index a036a1b016..eb83287392 100644
+index a036a1b016c..eb832873923 100644
 --- a/src/soc/intel/skylake/vr_config.c
 +++ b/src/soc/intel/skylake/vr_config.c
 @@ -118,6 +118,21 @@ static uint16_t get_sku_icc_max(int domain)

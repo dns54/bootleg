@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 15:18:15 +0200
-Subject: [PATCH 23/29] device: Build azalia_device.c for romstage too
+Subject: [PATCH 21/26] device: Build azalia_device.c for romstage too
 
 Let a mainboard talk to its HDA codec before ramstage, for example to
 open the PC beep path for a beep code when memory init fails.
@@ -12,7 +12,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 1 insertion(+)
 
 diff --git a/src/device/Makefile.mk b/src/device/Makefile.mk
-index a2f0d3ec3a..00b59ed888 100644
+index a2f0d3ec3ad..00b59ed8884 100644
 --- a/src/device/Makefile.mk
 +++ b/src/device/Makefile.mk
 @@ -5,6 +5,7 @@ ramstage-y += root_device.c

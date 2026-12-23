@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Micha=C5=82=20Kope=C4=87?= <michal.kopec@3mdeb.com>
 Date: Wed, 29 Apr 2026 11:52:56 +0200
-Subject: [PATCH 14/29] security/tpm: keep CBMEM TPM 2.0 log header consistent
+Subject: [PATCH 13/26] security/tpm: keep CBMEM TPM 2.0 log header consistent
  with pre-RAM
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -43,7 +43,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 52 insertions(+), 20 deletions(-)
 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 54926f80de..4d9571abb7 100644
+index 8d41d189061..eac73243be3 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -166,6 +166,25 @@ static uint16_t get_log_footprint(const struct tpm_2_log_table *tclt)
@@ -150,7 +150,7 @@ index 54926f80de..4d9571abb7 100644
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
  		bottom->reserved = 0;
-@@ -436,7 +468,7 @@ void tpm2_preram_log_clear(void)
+@@ -442,7 +474,7 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
