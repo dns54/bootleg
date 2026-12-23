@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 2 Dec 2025 01:25:40 +0200
-Subject: [PATCH 07/29] security/tpm: prepare API for multiple active banks
+Subject: [PATCH 06/26] security/tpm: prepare API for multiple active banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -33,10 +33,10 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  13 files changed, 123 insertions(+), 114 deletions(-)
 
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index bf85ce497a..a1a9375bc9 100644
+index f56f6bbb7c3..b570b995002 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -132,15 +132,15 @@ static inline void tpm_log_copy_entries(const void *from, void *to)
+@@ -141,15 +141,15 @@ static inline void tpm_log_copy_entries(const void *from, void *to)
  /**
   * Retrieves an entry from a log. Returns non-zero on invalid index or error.
   */
@@ -57,7 +57,7 @@ index bf85ce497a..a1a9375bc9 100644
  	return 1;
  }
  
-@@ -148,21 +148,17 @@ static inline int tpm_log_get(int entry_idx, int *pcr, const uint8_t **digest_da
+@@ -157,21 +157,17 @@ static inline int tpm_log_get(int entry_idx, int *pcr, const uint8_t **digest_da
   * Add table entry for cbmem TPM log.
   * @param name Name of the hashed data
   * @param pcr PCR used to extend hashed data
@@ -84,7 +84,7 @@ index bf85ce497a..a1a9375bc9 100644
  }
  
  /**
-@@ -181,15 +177,11 @@ static inline void tpm_log_dump(void *unused)
+@@ -190,15 +186,11 @@ static inline void tpm_log_dump(void *unused)
  /**
   * Ask vboot for a digest and extend a TPM PCR with it.
   * @param pcr sets the pcr index
@@ -103,10 +103,10 @@ index bf85ce497a..a1a9375bc9 100644
  /**
   * Issue a TPM_Clear and re-enable/reactivate the TPM.
 diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
-index d6bff8aefa..a2b52453b9 100644
+index f9020b1eed6..3e60bbd1166 100644
 --- a/src/security/tpm/tspi/crtm.c
 +++ b/src/security/tpm/tspi/crtm.c
-@@ -136,10 +136,14 @@ tpm_result_t tspi_cbfs_measurement(const char *name, uint32_t type, const struct
+@@ -167,10 +167,14 @@ tpm_result_t tspi_cbfs_measurement(const char *name, uint32_t type, const struct
  		break;
  	}
  
@@ -123,7 +123,7 @@ index d6bff8aefa..a2b52453b9 100644
  }
  
  void *tpm_log_init(void)
-@@ -167,8 +171,7 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
+@@ -198,8 +202,7 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
  	int i;
  	int pcr;
  	const char *event_name;
@@ -132,8 +132,8 @@ index d6bff8aefa..a2b52453b9 100644
 +	struct tpm_digest digests[2];
  
  	/* This means the table is empty. */
- 	if (!tspi_tpm_log_available())
-@@ -181,13 +184,14 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
+ 	if (!tpm_log_available())
+@@ -212,13 +215,14 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
  
  	printk(BIOS_DEBUG, "TPM: Write digests cached in TPM log to PCR\n");
  	i = 0;
@@ -152,7 +152,7 @@ index d6bff8aefa..a2b52453b9 100644
  		}
  	}
 diff --git a/src/security/tpm/tspi/log-tpm1.c b/src/security/tpm/tspi/log-tpm1.c
-index 0fbfa5ab50..7052425a9e 100644
+index 3603b8c8fcb..ebb95feb752 100644
 --- a/src/security/tpm/tspi/log-tpm1.c
 +++ b/src/security/tpm/tspi/log-tpm1.c
 @@ -83,10 +83,7 @@ void tpm1_log_dump(void)
@@ -193,7 +193,7 @@ index 0fbfa5ab50..7052425a9e 100644
  
  	tce->data_length = htole32(TPM_1_LOG_DATA_MAX_LENGTH);
  	strncpy((char *)tce->data, name, sizeof(tce->data) - 1);
-@@ -137,8 +140,7 @@ void tpm1_preram_log_clear(void)
+@@ -143,8 +146,7 @@ void tpm1_preram_log_clear(void)
  	tclt->vendor.num_entries = htole16(0);
  }
  
@@ -203,7 +203,7 @@ index 0fbfa5ab50..7052425a9e 100644
  {
  	struct tpm_1_log_table *tclt;
  	struct tpm_1_log_entry *tce;
-@@ -152,9 +154,11 @@ int tpm1_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
+@@ -158,9 +160,11 @@ int tpm1_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
  
  	tce = &tclt->entries[entry_idx];
  
@@ -218,7 +218,7 @@ index 0fbfa5ab50..7052425a9e 100644
  	return 0;
  }
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index ddf8a3df00..adc0ea0fe1 100644
+index 17f0b75de0d..c6eefba7173 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -99,10 +99,7 @@ void tpm2_log_dump(void)
@@ -286,7 +286,7 @@ index ddf8a3df00..adc0ea0fe1 100644
  	return 0;
  }
 diff --git a/src/security/tpm/tspi/log.c b/src/security/tpm/tspi/log.c
-index a04f4070bf..70482cf29d 100644
+index 51930a16425..3fcb83db8b4 100644
 --- a/src/security/tpm/tspi/log.c
 +++ b/src/security/tpm/tspi/log.c
 @@ -58,9 +58,7 @@ void tpm_cb_log_dump(void)
@@ -300,7 +300,7 @@ index a04f4070bf..70482cf29d 100644
  {
  	struct tpm_cb_log_table *tclt = tpm_log_init();
  	if (!tclt) {
-@@ -78,22 +76,32 @@ void tpm_cb_log_add_table_entry(const char *name, const uint32_t pcr,
+@@ -78,21 +76,31 @@ void tpm_cb_log_add_table_entry(const char *name, const uint32_t pcr,
  		return;
  	}
  
@@ -315,8 +315,7 @@ index a04f4070bf..70482cf29d 100644
 +	}
 +
  	struct tpm_cb_log_entry *tce = &tclt->entries[tclt->num_entries++];
- 	strncpy(tce->name, name, TPM_CB_LOG_PCR_HASH_NAME - 1);
- 	tce->name[TPM_CB_LOG_PCR_HASH_NAME - 1] = '\0';
+ 	strscpy(tce->name, name, TPM_CB_LOG_PCR_HASH_NAME);
  
  	tce->pcr = pcr;
  
@@ -326,18 +325,18 @@ index a04f4070bf..70482cf29d 100644
  		return;
  	}
  
- 	strncpy(tce->digest_type,
+ 	strscpy(tce->digest_type,
 -		vb2_get_hash_algorithm_name(digest_algo),
 +		vb2_get_hash_algorithm_name(digests[0].hash_type),
- 		TPM_CB_LOG_PCR_HASH_LEN - 1);
+ 		TPM_CB_LOG_PCR_HASH_LEN);
 -	tce->digest_length = digest_len;
 -	memcpy(tce->digest, digest, tce->digest_length);
 +	tce->digest_length = vb2_digest_size(digests[0].hash_type);
 +	memcpy(tce->digest, digests[0].hash, tce->digest_length);
  }
  
- void tpm_cb_preram_log_clear(void)
-@@ -104,8 +112,7 @@ void tpm_cb_preram_log_clear(void)
+ uint16_t tpm_cb_preram_log_capacity(void)
+@@ -109,8 +117,7 @@ void tpm_cb_preram_log_clear(void)
  	tclt->num_entries = 0;
  }
  
@@ -347,7 +346,7 @@ index a04f4070bf..70482cf29d 100644
  {
  	struct tpm_cb_log_table *tclt;
  	struct tpm_cb_log_entry *tce;
-@@ -121,16 +128,19 @@ int tpm_cb_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
+@@ -126,16 +133,19 @@ int tpm_cb_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
  	tce = &tclt->entries[entry_idx];
  
  	*pcr = tce->pcr;
@@ -371,7 +370,7 @@ index a04f4070bf..70482cf29d 100644
  }
  
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
-index 1015295b20..af4dec04d0 100644
+index bc4f6d46757..71f81148c82 100644
 --- a/src/security/tpm/tspi/logs.h
 +++ b/src/security/tpm/tspi/logs.h
 @@ -7,6 +7,8 @@
@@ -383,8 +382,8 @@ index 1015295b20..af4dec04d0 100644
  /* coreboot-specific TPM log format */
  
  void *tpm_cb_log_init(void);
-@@ -14,12 +16,9 @@ void *tpm_cb_log_cbmem_init(void);
- void tpm_cb_preram_log_clear(void);
+@@ -15,12 +17,9 @@ void tpm_cb_preram_log_clear(void);
+ uint16_t tpm_cb_preram_log_capacity(void);
  uint16_t tpm_cb_log_get_size(const void *log_table);
  void tpm_cb_log_copy_entries(const void *from, void *to);
 -int tpm_cb_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
@@ -398,8 +397,8 @@ index 1015295b20..af4dec04d0 100644
  void tpm_cb_log_dump(void);
  
  /* TPM 1.2 log format */
-@@ -29,12 +28,9 @@ void *tpm1_log_cbmem_init(void);
- void tpm1_preram_log_clear(void);
+@@ -31,12 +30,9 @@ void tpm1_preram_log_clear(void);
+ uint16_t tpm1_preram_log_capacity(void);
  uint16_t tpm1_log_get_size(const void *log_table);
  void tpm1_log_copy_entries(const void *from, void *to);
 -int tpm1_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
@@ -413,8 +412,8 @@ index 1015295b20..af4dec04d0 100644
  void tpm1_log_dump(void);
  
  /* TPM 2.0 log format */
-@@ -44,12 +40,9 @@ void *tpm2_log_cbmem_init(void);
- void tpm2_preram_log_clear(void);
+@@ -47,12 +43,9 @@ void tpm2_preram_log_clear(void);
+ uint16_t tpm2_preram_log_capacity(void);
  uint16_t tpm2_log_get_size(const void *log_table);
  void tpm2_log_copy_entries(const void *from, void *to);
 -int tpm2_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
@@ -429,7 +428,7 @@ index 1015295b20..af4dec04d0 100644
  
  static inline uint16_t tpm2_alg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
 diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
-index ddc5339d4d..2309ee95bf 100644
+index 5db09df2aec..1725938bb3d 100644
 --- a/src/security/tpm/tspi/tspi.c
 +++ b/src/security/tpm/tspi/tspi.c
 @@ -219,13 +219,14 @@ tpm_result_t tpm_clear_and_reenable(void)
@@ -448,9 +447,9 @@ index ddc5339d4d..2309ee95bf 100644
  		return TPM_IOERROR;
 +	}
  
- 	if (!tspi_tpm_log_available()) {
- 		rc = tspi_init_crtm();
-@@ -245,7 +246,7 @@ tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
+ 	if (tspi_tpm_is_setup()) {
+ 		rc = tlcl_lib_init();
+@@ -235,7 +236,7 @@ tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
  		}
  
  		printk(BIOS_DEBUG, "TPM: Extending digest for `%s` into PCR %d\n", name, pcr);
@@ -459,16 +458,16 @@ index ddc5339d4d..2309ee95bf 100644
  		if (rc != TPM_SUCCESS) {
  			printk(BIOS_ERR, "TPM Error (%#x): Extending hash for `%s` into PCR %d failed.\n",
  			       rc, name, pcr);
-@@ -254,7 +255,7 @@ tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
- 	}
+@@ -245,7 +246,7 @@ tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
  
- 	if (CONFIG(TPM_MEASURED_BOOT))
+ 	if (CONFIG(TPM_MEASURED_BOOT)) {
+ 		tspi_log_init_once();
 -		tpm_log_add_table_entry(name, pcr, digest_algo, digest, digest_len);
 +		tpm_log_add_table_entry(name, pcr, digests);
+ 	}
  
  	printk(BIOS_DEBUG, "TPM: Digest of `%s` to PCR %d %s\n",
- 	       name, pcr, tspi_tpm_is_setup() ? "measured" : "logged");
-@@ -303,6 +304,11 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
+@@ -295,6 +296,11 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
  		printk(BIOS_ERR, "TPM: Error finalizing hash.\n");
  		return TPM_CB_HASH_ERROR;
  	}
@@ -482,7 +481,7 @@ index ddc5339d4d..2309ee95bf 100644
  }
  #endif /* VBOOT_LIB */
 diff --git a/src/security/tpm/tss.h b/src/security/tpm/tss.h
-index c9aec08262..ac77d3b50d 100644
+index c9aec082620..ac77d3b50d3 100644
 --- a/src/security/tpm/tss.h
 +++ b/src/security/tpm/tss.h
 @@ -10,6 +10,7 @@
@@ -521,7 +520,7 @@ index c9aec08262..ac77d3b50d 100644
  
  extern tis_sendrecv_fn tlcl_tis_sendrecv;
 diff --git a/src/security/tpm/tss/tcg-1.2/tss.c b/src/security/tpm/tss/tcg-1.2/tss.c
-index 04a02682a9..d050aa6b83 100644
+index 04a02682a98..d050aa6b83e 100644
 --- a/src/security/tpm/tss/tcg-1.2/tss.c
 +++ b/src/security/tpm/tss/tcg-1.2/tss.c
 @@ -318,18 +318,17 @@ tpm_result_t tlcl1_set_global_lock(void)
@@ -548,7 +547,7 @@ index 04a02682a9..d050aa6b83 100644
  	return tlcl1_send_receive(cmd.buffer, response, sizeof(response));
  }
 diff --git a/src/security/tpm/tss/tcg-2.0/tss.c b/src/security/tpm/tss/tcg-2.0/tss.c
-index 571405a859..a62c6a3321 100644
+index 6d9afc7926d..7f722a561e4 100644
 --- a/src/security/tpm/tss/tcg-2.0/tss.c
 +++ b/src/security/tpm/tss/tcg-2.0/tss.c
 @@ -140,18 +140,13 @@ static TPM_ALG_ID tpmalg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
@@ -584,7 +583,7 @@ index 571405a859..a62c6a3321 100644
  	response = tlcl2_process_command(TPM2_PCR_Extend, &pcr_ext_cmd);
  
 diff --git a/src/security/tpm/tss1.h b/src/security/tpm/tss1.h
-index 9894e80b20..1f6c48c728 100644
+index 9894e80b200..1f6c48c7287 100644
 --- a/src/security/tpm/tss1.h
 +++ b/src/security/tpm/tss1.h
 @@ -4,7 +4,6 @@
@@ -614,7 +613,7 @@ index 9894e80b20..1f6c48c728 100644
  
  #endif /* TSS1_H_ */
 diff --git a/src/security/tpm/tss2.h b/src/security/tpm/tss2.h
-index 8fa475004d..101b6e88db 100644
+index 8fa475004d2..101b6e88dbc 100644
 --- a/src/security/tpm/tss2.h
 +++ b/src/security/tpm/tss2.h
 @@ -4,7 +4,6 @@
@@ -644,7 +643,7 @@ index 8fa475004d..101b6e88db 100644
  
  #endif /* TSS2_H_ */
 diff --git a/src/security/vboot/tpm_common.c b/src/security/vboot/tpm_common.c
-index dedf8dfebc..1f7bd3c172 100644
+index dedf8dfebcc..1f7bd3c1729 100644
 --- a/src/security/vboot/tpm_common.c
 +++ b/src/security/vboot/tpm_common.c
 @@ -47,19 +47,21 @@ tpm_result_t vboot_extend_pcr(struct vb2_context *ctx, int pcr,

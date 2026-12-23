@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 16 Dec 2025 01:02:48 +0200
-Subject: [PATCH 11/29] lib/cbfs.c,security/tpm/tspi: support multiple banks
+Subject: [PATCH 10/26] lib/cbfs.c,security/tpm/tspi: support multiple banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -25,7 +25,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  5 files changed, 132 insertions(+), 53 deletions(-)
 
 diff --git a/src/lib/cbfs.c b/src/lib/cbfs.c
-index c1fc78116d..297aba7ae3 100644
+index c1fc78116d1..297aba7ae39 100644
 --- a/src/lib/cbfs.c
 +++ b/src/lib/cbfs.c
 @@ -197,21 +197,12 @@ static bool cbfs_file_hash_mismatch(const void *buffer, size_t size,
@@ -57,10 +57,10 @@ index c1fc78116d..297aba7ae3 100644
  
  	return false;
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index a1a9375bc9..3d406ef76b 100644
+index b570b995002..4d09aa72a0e 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -67,6 +67,14 @@ static inline enum vb2_hash_algorithm tpm_log_alg(void)
+@@ -65,6 +65,14 @@ static inline enum vb2_hash_algorithm tpm_log_alg(void)
  	return VB2_HASH_INVALID;
  }
  
@@ -75,7 +75,7 @@ index a1a9375bc9..3d406ef76b 100644
  /**
   * Get the pointer to the single instance of global
   * TPM log data, and initialize it when necessary
-@@ -206,4 +214,44 @@ tpm_result_t tpm_setup(int s3flag);
+@@ -215,4 +223,44 @@ tpm_result_t tpm_setup(int s3flag);
  tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
  				const char *rname);
  
@@ -121,10 +121,10 @@ index a1a9375bc9..3d406ef76b 100644
 +
  #endif /* TSPI_H_ */
 diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
-index a2b52453b9..343359ad41 100644
+index 3e60bbd1166..450a8158e07 100644
 --- a/src/security/tpm/tspi/crtm.c
 +++ b/src/security/tpm/tspi/crtm.c
-@@ -109,7 +109,8 @@ static bool is_runtime_data(const char *name)
+@@ -126,7 +126,8 @@ static bool is_runtime_data(const char *name)
  	return !strcmp(allowlist, name);
  }
  
@@ -132,9 +132,9 @@ index a2b52453b9..343359ad41 100644
 +tpm_result_t tspi_cbfs_measurement(const char *name, const void *buffer, size_t size,
 +				   uint32_t type, const struct vb2_hash *hash_hint)
  {
+ 	static bool crtm_measured;
  	uint32_t pcr_index;
- 	char tpm_log_metadata[TPM_CB_LOG_PCR_HASH_NAME];
-@@ -136,14 +137,15 @@ tpm_result_t tspi_cbfs_measurement(const char *name, uint32_t type, const struct
+@@ -167,14 +168,15 @@ tpm_result_t tspi_cbfs_measurement(const char *name, uint32_t type, const struct
  		break;
  	}
  
@@ -155,7 +155,7 @@ index a2b52453b9..343359ad41 100644
  }
  
  void *tpm_log_init(void)
-@@ -171,7 +173,7 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
+@@ -202,7 +204,7 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
  	int i;
  	int pcr;
  	const char *event_name;
@@ -163,13 +163,13 @@ index a2b52453b9..343359ad41 100644
 +	struct tpm_digest digests[ENABLED_TPM_ALGS_NUM + 1];
  
  	/* This means the table is empty. */
- 	if (!tspi_tpm_log_available())
+ 	if (!tpm_log_available())
 diff --git a/src/security/tpm/tspi/crtm.h b/src/security/tpm/tspi/crtm.h
-index cd20e81b64..04ee46a75f 100644
+index 925422c6c3e..f8a6d00225f 100644
 --- a/src/security/tpm/tspi/crtm.h
 +++ b/src/security/tpm/tspi/crtm.h
-@@ -34,9 +34,11 @@ tpm_result_t tspi_init_crtm(void);
- tpm_result_t tspi_measure_cache_to_pcr(void);
+@@ -18,9 +18,11 @@ tpm_result_t tspi_measure_cache_to_pcr(void);
+ void tspi_log_init_once(void);
  
  /**
 - * Extend a measurement hash taken for a CBFS file into the appropriate PCR.
@@ -183,10 +183,10 @@ index cd20e81b64..04ee46a75f 100644
  /*
   * Provide a function on SoC level to measure the bootblock for cases where bootblock is
 diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
-index 2309ee95bf..cec9cbae82 100644
+index 1725938bb3d..18ae00ea5fa 100644
 --- a/src/security/tpm/tspi/tspi.c
 +++ b/src/security/tpm/tspi/tspi.c
-@@ -267,48 +267,84 @@ tpm_result_t tpm_extend_pcr(int pcr, const struct tpm_digest *digests, const cha
+@@ -259,48 +259,84 @@ tpm_result_t tpm_extend_pcr(int pcr, const struct tpm_digest *digests, const cha
  tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
  			    const char *rname)
  {

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 12:00:00 +0200
-Subject: [PATCH 29/29] util/genbuild_h: Use SOURCE_DATE_EPOCH outside git
+Subject: [PATCH 26/26] util/genbuild_h: Use SOURCE_DATE_EPOCH outside git
 
 Outside a git checkout, the build date is the time of the build, so no
 two builds are the same. Reproducible-build systems such as Nix and
@@ -14,7 +14,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  2 files changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/Makefile.mk b/Makefile.mk
-index 0615727d17..92b297cf83 100644
+index 0615727d177..92b297cf834 100644
 --- a/Makefile.mk
 +++ b/Makefile.mk
 @@ -666,7 +666,7 @@ build_h := $(obj)/build.h
@@ -27,7 +27,7 @@ index 0615727d17..92b297cf83 100644
  # Report new `build.ht` as dependency if `build.h` differs.
  build_h_check := \
 diff --git a/util/genbuild_h/genbuild_h.sh b/util/genbuild_h/genbuild_h.sh
-index e83d4e177f..003b9d3f74 100755
+index e83d4e177f1..003b9d3f747 100755
 --- a/util/genbuild_h/genbuild_h.sh
 +++ b/util/genbuild_h/genbuild_h.sh
 @@ -42,7 +42,7 @@ elif [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = "true" ]; then

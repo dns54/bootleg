@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Fri, 5 Jul 2024 00:45:52 +0300
-Subject: [PATCH 01/29] security/tpm: replace TPM_MEASURE_ALGO with
+Subject: [PATCH 01/26] security/tpm: replace TPM_MEASURE_ALGO with
  tpm_log_alg()
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -25,7 +25,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  5 files changed, 39 insertions(+), 41 deletions(-)
 
 diff --git a/src/lib/cbfs.c b/src/lib/cbfs.c
-index 4db3113eee..c1fc78116d 100644
+index 4db3113eeec..c1fc78116d1 100644
 --- a/src/lib/cbfs.c
 +++ b/src/lib/cbfs.c
 @@ -200,9 +200,9 @@ static bool cbfs_file_hash_mismatch(const void *buffer, size_t size,
@@ -41,12 +41,12 @@ index 4db3113eee..c1fc78116d 100644
  			else
  				hash = &calculated_hash;
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index 3e7e5f10f5..80cafd5e09 100644
+index b0355a0a107..c0eb91d0d92 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -17,6 +17,31 @@
- /* Assumption of 2K TCPA log size reserved for CAR/SRAM */
- #define MAX_PRERAM_TPM_LOG_ENTRIES 15
+@@ -15,6 +15,31 @@
+ #define HASH_DATA_CHUNK_SIZE 1024
+ #define MAX_TPM_LOG_ENTRIES 50
  
 +/**
 + * Retrieves hash algorithm used by TPM event log or VB2_HASH_INVALID.
@@ -77,7 +77,7 @@ index 3e7e5f10f5..80cafd5e09 100644
   * Get the pointer to the single instance of global
   * TPM log data, and initialize it when necessary
 diff --git a/src/security/tpm/tspi/crtm.h b/src/security/tpm/tspi/crtm.h
-index 69043e233a..c699cc9a98 100644
+index 949d8da8887..925422c6c3e 100644
 --- a/src/security/tpm/tspi/crtm.h
 +++ b/src/security/tpm/tspi/crtm.h
 @@ -9,33 +9,6 @@
@@ -115,7 +115,7 @@ index 69043e233a..c699cc9a98 100644
   * Measure digests cached in TPM log entries into PCRs
   */
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 56799a7e94..a69c5159b5 100644
+index 40d2e6c9418..934d317a60f 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -71,8 +71,8 @@ void *tpm2_log_cbmem_init(void)
@@ -177,10 +177,10 @@ index 56799a7e94..a69c5159b5 100644
  	return 0;
  }
 diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
-index 56b8fa8ede..10b883e2ac 100644
+index e4e13cfa1be..5db09df2aec 100644
 --- a/src/security/tpm/tspi/tspi.c
 +++ b/src/security/tpm/tspi/tspi.c
-@@ -265,9 +265,9 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
+@@ -267,9 +267,9 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
  	if (!rdev || !rname)
  		return TPM_CB_INVALID_ARG;
  
@@ -192,7 +192,7 @@ index 56b8fa8ede..10b883e2ac 100644
  			    region_device_sz(rdev))) {
  		printk(BIOS_ERR, "TPM: Error initializing hash.\n");
  		return TPM_CB_HASH_ERROR;
-@@ -293,6 +293,6 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
+@@ -295,6 +295,6 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
  		printk(BIOS_ERR, "TPM: Error finalizing hash.\n");
  		return TPM_CB_HASH_ERROR;
  	}

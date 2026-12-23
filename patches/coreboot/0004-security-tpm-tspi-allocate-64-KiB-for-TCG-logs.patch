@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Thu, 17 Jul 2025 00:27:02 +0300
-Subject: [PATCH 04/29] security/tpm/tspi: allocate 64 KiB for TCG logs
+Subject: [PATCH 04/26] security/tpm/tspi: allocate 64 KiB for TCG logs
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -25,7 +25,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  4 files changed, 14 insertions(+), 10 deletions(-)
 
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index ec805942f6..bf85ce497a 100644
+index 6ccad31dcdf..f56f6bbb7c3 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
 @@ -13,7 +13,6 @@
@@ -33,11 +33,11 @@ index ec805942f6..bf85ce497a 100644
  #define TPM_PCR_MAX_LEN 64
  #define HASH_DATA_CHUNK_SIZE 1024
 -#define MAX_TPM_LOG_ENTRIES 50
- /* Assumption of 2K TCPA log size reserved for CAR/SRAM */
- #define MAX_PRERAM_TPM_LOG_ENTRIES 15
  
+ /**
+  * Checks whether TCG TPM1.2 log format should be used.
 diff --git a/src/security/tpm/tspi/log-tpm1.c b/src/security/tpm/tspi/log-tpm1.c
-index 453e74b4e8..0fbfa5ab50 100644
+index 30128408041..3603b8c8fcb 100644
 --- a/src/security/tpm/tspi/log-tpm1.c
 +++ b/src/security/tpm/tspi/log-tpm1.c
 @@ -14,6 +14,10 @@
@@ -74,7 +74,7 @@ index 453e74b4e8..0fbfa5ab50 100644
  
  		/* Fill in first "header" entry. */
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 46ce4f0d19..ddf8a3df00 100644
+index d02d9eb79f8..17f0b75de0d 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -22,6 +22,10 @@
@@ -112,7 +112,7 @@ index 46ce4f0d19..ddf8a3df00 100644
  
  		hdr->event_type = htole32(EV_NO_ACTION);
 diff --git a/src/security/tpm/tspi/log.c b/src/security/tpm/tspi/log.c
-index ea4e9197a2..a04f4070bf 100644
+index c15f05bfa78..51930a16425 100644
 --- a/src/security/tpm/tspi/log.c
 +++ b/src/security/tpm/tspi/log.c
 @@ -9,6 +9,8 @@

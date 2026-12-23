@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Tue, 10 Nov 2026 02:23:30 +0200
-Subject: [PATCH 18/29] soc/intel/skylake: Add CPU, PCIe power management and
+Subject: [PATCH 17/26] soc/intel/skylake: Add CPU, PCIe power management and
  Deep Sx options
 
 Let a soc/intel/skylake board (Skylake, Kaby Lake and Coffee Lake CPUs
@@ -58,7 +58,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  6 files changed, 108 insertions(+), 13 deletions(-)
 
 diff --git a/src/soc/intel/skylake/acpi.c b/src/soc/intel/skylake/acpi.c
-index 76940334d7..b8ab925bc9 100644
+index 61c7946bc20..f1a8f697471 100644
 --- a/src/soc/intel/skylake/acpi.c
 +++ b/src/soc/intel/skylake/acpi.c
 @@ -12,6 +12,7 @@
@@ -89,7 +89,7 @@ index 76940334d7..b8ab925bc9 100644
  }
  
 diff --git a/src/soc/intel/skylake/chip.c b/src/soc/intel/skylake/chip.c
-index c84eb935b9..34dd2b9ce6 100644
+index c84eb935b92..34dd2b9ce6c 100644
 --- a/src/soc/intel/skylake/chip.c
 +++ b/src/soc/intel/skylake/chip.c
 @@ -298,12 +298,18 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
@@ -129,7 +129,7 @@ index c84eb935b9..34dd2b9ce6 100644
  	/* Set TccActivationOffset */
  	tconfig->TccActivationOffset = config->tcc_offset;
 diff --git a/src/soc/intel/skylake/cpu.c b/src/soc/intel/skylake/cpu.c
-index 853ad6840e..9c82565784 100644
+index 1abd66de12d..ef24b5000d0 100644
 --- a/src/soc/intel/skylake/cpu.c
 +++ b/src/soc/intel/skylake/cpu.c
 @@ -16,6 +16,7 @@
@@ -210,7 +210,7 @@ index 853ad6840e..9c82565784 100644
  }
  
 diff --git a/src/soc/intel/skylake/include/soc/cfr.h b/src/soc/intel/skylake/include/soc/cfr.h
-index a2255fda32..7ab2ba9cb6 100644
+index a2255fda32b..7ab2ba9cb6d 100644
 --- a/src/soc/intel/skylake/include/soc/cfr.h
 +++ b/src/soc/intel/skylake/include/soc/cfr.h
 @@ -8,6 +8,7 @@
@@ -265,7 +265,7 @@ index a2255fda32..7ab2ba9cb6 100644
 +
  #endif /* SKYLAKE_CFR_H */
 diff --git a/src/soc/intel/skylake/include/soc/pm.h b/src/soc/intel/skylake/include/soc/pm.h
-index f0ce146562..a98756b675 100644
+index f0ce1465623..a98756b6755 100644
 --- a/src/soc/intel/skylake/include/soc/pm.h
 +++ b/src/soc/intel/skylake/include/soc/pm.h
 @@ -189,4 +189,10 @@ static inline int deep_s5_enabled(void)
@@ -280,7 +280,7 @@ index f0ce146562..a98756b675 100644
 +
  #endif
 diff --git a/src/soc/intel/skylake/pmc.c b/src/soc/intel/skylake/pmc.c
-index 7c8d7c1068..27028811a1 100644
+index 7c8d7c1068a..27028811a13 100644
 --- a/src/soc/intel/skylake/pmc.c
 +++ b/src/soc/intel/skylake/pmc.c
 @@ -9,6 +9,8 @@

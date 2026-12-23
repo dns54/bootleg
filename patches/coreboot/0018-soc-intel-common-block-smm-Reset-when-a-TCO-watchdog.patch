@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 19:39:14 +0200
-Subject: [PATCH 19/29] soc/intel/common/block/smm: Reset when a TCO watchdog
+Subject: [PATCH 18/26] soc/intel/common/block/smm: Reset when a TCO watchdog
  expires
 
 With the TCO SMI enabled (selected by BOOTMEDIA_SMM_BWP and
@@ -20,7 +20,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 11 insertions(+)
 
 diff --git a/src/soc/intel/common/block/smm/smihandler.c b/src/soc/intel/common/block/smm/smihandler.c
-index 5ca77ee9d7..7cabe696ab 100644
+index c09cc86c228..575a15d5336 100644
 --- a/src/soc/intel/common/block/smm/smihandler.c
 +++ b/src/soc/intel/common/block/smm/smihandler.c
 @@ -3,6 +3,7 @@
@@ -31,15 +31,15 @@ index 5ca77ee9d7..7cabe696ab 100644
  #include <console/console.h>
  #include <cpu/x86/cache.h>
  #include <cpu/x86/msr.h>
-@@ -32,6 +33,7 @@
- #include <soc/pci_devs.h>
+@@ -33,6 +34,7 @@
  #include <soc/pm.h>
+ #include <soc/pmc.h>
  #include <soc/gpio.h>
 +#include <soc/intel/common/tco.h>
  #include <soc/iomap.h>
  #include <soc/smbus.h>
  #include <spi-generic.h>
-@@ -523,6 +525,15 @@ void smihandler_southbridge_tco(
+@@ -597,6 +599,15 @@ void smihandler_southbridge_tco(
  	if (tco_sts & TCO1_STS_TIMEOUT) { /* TIMEOUT */
  		/* Handle TCO timeout */
  		printk(BIOS_DEBUG, "TCO Timeout.\n");

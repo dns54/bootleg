@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Fri, 5 Jul 2024 00:53:46 +0300
-Subject: [PATCH 02/29] security/tpm: add CONFIG_TPM_LOG_TCG
+Subject: [PATCH 02/26] security/tpm: add CONFIG_TPM_LOG_TCG
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -16,14 +16,14 @@ Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/ea92b54d013eb5b3fc82938e4b899bf0ee3e63c0
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/Kconfig               |  7 +++-
+ src/security/tpm/Kconfig               |  7 ++-
  src/security/tpm/Makefile.mk           | 30 ++++++++-----
  src/security/tpm/tpm2_log_serialized.h |  2 +-
- src/security/tpm/tspi.h                | 58 +++++++++++++++++++-------
- 4 files changed, 68 insertions(+), 29 deletions(-)
+ src/security/tpm/tspi.h                | 62 ++++++++++++++++++--------
+ 4 files changed, 70 insertions(+), 31 deletions(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index 4a3ea9059d..d93d2a05e9 100644
+index 4a3ea9059df..d93d2a05e97 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
 @@ -92,6 +92,7 @@ config TPM_MEASURE_MRC_CACHE
@@ -55,7 +55,7 @@ index 4a3ea9059d..d93d2a05e9 100644
  	default TPM_HASH_SHA256 if TPM2
  
 diff --git a/src/security/tpm/Makefile.mk b/src/security/tpm/Makefile.mk
-index fe16192ff6..ebecb32974 100644
+index fe16192ff67..ebecb32974a 100644
 --- a/src/security/tpm/Makefile.mk
 +++ b/src/security/tpm/Makefile.mk
 @@ -70,16 +70,24 @@ verstage-$(CONFIG_TPM_LOG_CB) += tspi/log.c
@@ -95,7 +95,7 @@ index fe16192ff6..ebecb32974 100644
  
  endif # CONFIG_TPM_MEASURED_BOOT
 diff --git a/src/security/tpm/tpm2_log_serialized.h b/src/security/tpm/tpm2_log_serialized.h
-index a11a2f6a7e..aaaf576eca 100644
+index a11a2f6a7e5..aaaf576eca3 100644
 --- a/src/security/tpm/tpm2_log_serialized.h
 +++ b/src/security/tpm/tpm2_log_serialized.h
 @@ -17,7 +17,7 @@
@@ -108,12 +108,12 @@ index a11a2f6a7e..aaaf576eca 100644
  #    define TPM_20_LOG_DIGEST_MAX_LENGTH SHA1_DIGEST_SIZE
  #  endif
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index 80cafd5e09..ec805942f6 100644
+index c0eb91d0d92..6ccad31dcdf 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -17,6 +17,32 @@
- /* Assumption of 2K TCPA log size reserved for CAR/SRAM */
- #define MAX_PRERAM_TPM_LOG_ENTRIES 15
+@@ -15,6 +15,32 @@
+ #define HASH_DATA_CHUNK_SIZE 1024
+ #define MAX_TPM_LOG_ENTRIES 50
  
 +/**
 + * Checks whether TCG TPM1.2 log format should be used.
@@ -144,7 +144,7 @@ index 80cafd5e09..ec805942f6 100644
  /**
   * Retrieves hash algorithm used by TPM event log or VB2_HASH_INVALID.
   */
-@@ -25,10 +51,10 @@ static inline enum vb2_hash_algorithm tpm_log_alg(void)
+@@ -23,10 +49,10 @@ static inline enum vb2_hash_algorithm tpm_log_alg(void)
  	if (CONFIG(TPM_LOG_CB))
  		return (tlcl_get_family() == TPM_1 ? VB2_HASH_SHA1 : VB2_HASH_SHA256);
  
@@ -157,7 +157,7 @@ index 80cafd5e09..ec805942f6 100644
  		if (CONFIG(TPM_HASH_SHA1))
  			return VB2_HASH_SHA1;
  		if (CONFIG(TPM_HASH_SHA256))
-@@ -56,9 +82,9 @@ static inline void *tpm_log_cbmem_init(void)
+@@ -54,9 +80,9 @@ static inline void *tpm_log_cbmem_init(void)
  {
  	if (CONFIG(TPM_LOG_CB))
  		return tpm_cb_log_cbmem_init();
@@ -169,7 +169,7 @@ index 80cafd5e09..ec805942f6 100644
  		return tpm2_log_cbmem_init();
  	return NULL;
  }
-@@ -71,9 +97,9 @@ static inline void tpm_preram_log_clear(void)
+@@ -69,9 +95,9 @@ static inline void tpm_preram_log_clear(void)
  {
  	if (CONFIG(TPM_LOG_CB))
  		tpm_cb_preram_log_clear();
@@ -181,7 +181,19 @@ index 80cafd5e09..ec805942f6 100644
  		tpm2_preram_log_clear();
  }
  
-@@ -84,9 +110,9 @@ static inline uint16_t tpm_log_get_size(const void *log_table)
+@@ -79,9 +105,9 @@ static inline uint16_t tpm_preram_log_capacity(void)
+ {
+ 	if (CONFIG(TPM_LOG_CB))
+ 		return tpm_cb_preram_log_capacity();
+-	if (CONFIG(TPM_LOG_TPM1))
++	if (tpm_log_use_tpm1_format())
+ 		return tpm1_preram_log_capacity();
+-	if (CONFIG(TPM_LOG_TPM2))
++	if (tpm_log_use_tpm2_format())
+ 		return tpm2_preram_log_capacity();
+ 	return 0;
+ }
+@@ -93,9 +119,9 @@ static inline uint16_t tpm_log_get_size(const void *log_table)
  {
  	if (CONFIG(TPM_LOG_CB))
  		return tpm_cb_log_get_size(log_table);
@@ -193,7 +205,7 @@ index 80cafd5e09..ec805942f6 100644
  		return tpm2_log_get_size(log_table);
  	return 0;
  }
-@@ -98,9 +124,9 @@ static inline void tpm_log_copy_entries(const void *from, void *to)
+@@ -107,9 +133,9 @@ static inline void tpm_log_copy_entries(const void *from, void *to)
  {
  	if (CONFIG(TPM_LOG_CB))
  		tpm_cb_log_copy_entries(from, to);
@@ -205,7 +217,7 @@ index 80cafd5e09..ec805942f6 100644
  		tpm2_log_copy_entries(from, to);
  }
  
-@@ -112,9 +138,9 @@ static inline int tpm_log_get(int entry_idx, int *pcr, const uint8_t **digest_da
+@@ -121,9 +147,9 @@ static inline int tpm_log_get(int entry_idx, int *pcr, const uint8_t **digest_da
  {
  	if (CONFIG(TPM_LOG_CB))
  		return tpm_cb_log_get(entry_idx, pcr, digest_data, digest_algo, event_name);
@@ -217,7 +229,7 @@ index 80cafd5e09..ec805942f6 100644
  		return tpm2_log_get(entry_idx, pcr, digest_data, digest_algo, event_name);
  	return 1;
  }
-@@ -134,9 +160,9 @@ static inline void tpm_log_add_table_entry(const char *name, const uint32_t pcr,
+@@ -143,9 +169,9 @@ static inline void tpm_log_add_table_entry(const char *name, const uint32_t pcr,
  {
  	if (CONFIG(TPM_LOG_CB))
  		tpm_cb_log_add_table_entry(name, pcr, digest_algo, digest, digest_len);
@@ -229,7 +241,7 @@ index 80cafd5e09..ec805942f6 100644
  		tpm2_log_add_table_entry(name, pcr, digest_algo, digest, digest_len);
  }
  
-@@ -147,9 +173,9 @@ static inline void tpm_log_dump(void *unused)
+@@ -156,9 +182,9 @@ static inline void tpm_log_dump(void *unused)
  {
  	if (CONFIG(TPM_LOG_CB))
  		tpm_cb_log_dump();

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 18:00:00 +0200
-Subject: [PATCH 25/29] soc/intel/skylake: Don't access MSR_BIOS_DONE
+Subject: [PATCH 22/26] soc/intel/skylake: Don't access MSR_BIOS_DONE
 
 With MAINBOARD_SUPPORTS_COFFEELAKE_CPU, cpu_soc_is_in_untrusted_mode()
 reads MSR_BIOS_DONE (0x151). A Coffee Lake CPU on a 100/200-series
@@ -31,7 +31,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  2 files changed, 5 insertions(+), 19 deletions(-)
 
 diff --git a/src/soc/intel/skylake/cpu.c b/src/soc/intel/skylake/cpu.c
-index 9c82565784..e02f87815f 100644
+index ef24b5000d0..c7afc7794d9 100644
 --- a/src/soc/intel/skylake/cpu.c
 +++ b/src/soc/intel/skylake/cpu.c
 @@ -30,27 +30,16 @@
@@ -68,7 +68,7 @@ index 9c82565784..e02f87815f 100644
  
  /* Read on the BSP before the APs start, since soc_core_init() runs on every core */
 diff --git a/src/soc/intel/skylake/include/soc/msr.h b/src/soc/intel/skylake/include/soc/msr.h
-index a495799e9b..92e8215567 100644
+index a495799e9bb..92e8215567c 100644
 --- a/src/soc/intel/skylake/include/soc/msr.h
 +++ b/src/soc/intel/skylake/include/soc/msr.h
 @@ -5,9 +5,6 @@

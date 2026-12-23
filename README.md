@@ -76,18 +76,16 @@ measured, and the same flake always builds the same image.
 | edk2 `0023` | Authenticode: unchecked content size, out-of-bounds reads in signature checks |
 | edk2 `0019` | Secure Boot stays in Custom mode when booting from setup |
 | edk2 `0003` | TPM platform hierarchy left open to the OS |
-| coreboot `0021` | coreboot rewrote setup variables as runtime-accessible: the OS could change them |
-| coreboot `0024` | TPM reply overflows a stack buffer (up to 252 bytes) |
 | board `0012` | TPM reset from the OS through GPIO (TPM GPIO fail) |
-| coreboot `0019` | Watchdog never resets once SMM is up |
+| coreboot `0018` | Watchdog never resets once SMM is up |
 
 ### Bug fixes
 
 | Patch | Issue |
 |---|---|
-| coreboot `0027` | Coffee Lake: voltage regulators unconfigured (Icc max and loadlines 0) |
-| coreboot `0025` | Coffee Lake: `MSR_BIOS_DONE` #GP, bricked the board |
-| coreboot `0026` | PCH-H GPIO controller reported as PCH-LP: OS uses the wrong pad layout |
+| coreboot `0024` | Coffee Lake: voltage regulators unconfigured (Icc max and loadlines 0) |
+| coreboot `0022` | Coffee Lake: `MSR_BIOS_DONE` #GP, bricked the board |
+| coreboot `0023` | PCH-H GPIO controller reported as PCH-LP: OS uses the wrong pad layout |
 | board `0006` | Power off after AC loss ignored: the SCH5555 powers on |
 | board `0003` | WiFi M.2 hotplug: a NIC there disappears and comes back as a new device |
 | board `0007` | No LTR on LAN and WLAN ports: package C-states stop at PC3; DDI E lanes warning |
@@ -96,10 +94,10 @@ measured, and the same flake always builds the same image.
 | edk2 `0017` | Nothing to boot: endless logo, no way into setup |
 | edk2 `0009` | Capsules on disk never applied, ESRT reports the old version |
 | edk2 `0010` | ESP of a short-form boot entry not found for capsules |
-| coreboot `0013` | TPM 1.2 log: no digest compiled in, PCR extend fails |
-| coreboot `0014` | TPM 2.0 log header disagrees with its events |
-| coreboot `0016` | EDK2 build needs network access |
-| coreboot `0029` | Build date breaks reproducible builds outside git |
+| coreboot `0012` | TPM 1.2 log: no digest compiled in, PCR extend fails |
+| coreboot `0013` | TPM 2.0 log header disagrees with its events |
+| coreboot `0015` | EDK2 build needs network access |
+| coreboot `0026` | Build date breaks reproducible builds outside git |
 
 ## Boards
 

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 15:17:00 +0200
-Subject: [PATCH 22/29] soc/intel/common/block/smbus: Keep INTRD_DET when it
+Subject: [PATCH 20/26] soc/intel/common/block/smbus: Keep INTRD_DET when it
  isn't an SMI
 
 The PCH latches a case opening in TCO2_STS INTRD_DET, in the RTC well,
@@ -20,7 +20,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  2 files changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/src/soc/intel/common/block/smbus/tco.c b/src/soc/intel/common/block/smbus/tco.c
-index fa462e0921..dde63bd85a 100644
+index fa462e0921e..dde63bd85a5 100644
 --- a/src/soc/intel/common/block/smbus/tco.c
 +++ b/src/soc/intel/common/block/smbus/tco.c
 @@ -67,6 +67,7 @@ uint32_t tco_reset_status(void)
@@ -45,7 +45,7 @@ index fa462e0921..dde63bd85a 100644
  	if (CONFIG(ACPI_WDAT_WDT))
  		tco_write_reg(TCO_MESSAGE1, tco2_sts & TCO2_STS_SECOND_TO);
 diff --git a/src/soc/intel/common/block/smm/Kconfig b/src/soc/intel/common/block/smm/Kconfig
-index 4d86b22138..ef9d3e3eeb 100644
+index 63b680096d6..d341ab378b3 100644
 --- a/src/soc/intel/common/block/smm/Kconfig
 +++ b/src/soc/intel/common/block/smm/Kconfig
 @@ -46,6 +46,8 @@ config SOC_INTEL_COMMON_BLOCK_SMM_TCO_INTRUDER_SMI_ENABLE

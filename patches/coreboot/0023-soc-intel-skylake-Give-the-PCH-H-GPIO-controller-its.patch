@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 19:00:00 +0200
-Subject: [PATCH 26/29] soc/intel/skylake: Give the PCH-H GPIO controller its
+Subject: [PATCH 23/26] soc/intel/skylake: Give the PCH-H GPIO controller its
  own ACPI ID
 
 The GPIO device always has _HID INT344B, Intel's ID for the PCH-LP
@@ -23,7 +23,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 18 insertions(+)
 
 diff --git a/src/soc/intel/skylake/acpi/gpio.asl b/src/soc/intel/skylake/acpi/gpio.asl
-index 1d22b78f66..cdbde05996 100644
+index 1d22b78f668..cdbde05996f 100644
 --- a/src/soc/intel/skylake/acpi/gpio.asl
 +++ b/src/soc/intel/skylake/acpi/gpio.asl
 @@ -4,7 +4,25 @@
