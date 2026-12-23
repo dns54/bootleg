@@ -18,7 +18,7 @@ for n in $(jq -r '.nodes.root.inputs | keys[]' "$new"); do
   [ "$a" = "$b" ] && continue
   url=$(jq -r --arg n "$n" '.nodes[$n].locked | .url // "https://github.com/\(.owner)/\(.repo)"' "$new")
   case $url in
-    https://review.coreboot.org/*) link=https://review.coreboot.org/plugins/gitiles/${url#https://review.coreboot.org/}/+log/$a..$b ;;
+    https://review.coreboot.org/*) link=https://github.com/coreboot/${url#https://review.coreboot.org/}/compare/$a...$b ;;
     *) link=$url/compare/$a...$b ;;
   esac
   echo "| $n | \`${a:0:12}\` | \`${b:0:12}\` | [log]($link) |"
