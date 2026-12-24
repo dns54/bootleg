@@ -38,7 +38,7 @@ Copy the capsule (`.cap` from the release) to `\EFI\UpdateCapsule\` on the ESP, 
 sudo install -Dm644 -t /boot/EFI/UpdateCapsule bootleg-*.cap
 v=/sys/firmware/efi/efivars/OsIndications-8be4df61-93ca-11d2-aa0d-00e098032b8c
 [ -e $v ] && sudo chattr -i $v
-printf '\x07\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00' | sudo tee $v > /dev/null
+printf '\007\000\000\000\004\000\000\000\000\000\000\000' | sudo tee $v > /dev/null
 sudo reboot
 ```
 
@@ -47,13 +47,16 @@ sudo reboot
 ## Signing
 
 CI signs with `.github/release.sh`, which runs EDK2's `GenerateCapsule.py` and builds the
-cabinet and metadata. To sign by hand with your own keys:
+cabinet and metadata. To sign by hand with your own keys, first replace and commit
+`keys/capsule-root.pem` and `keys/capsule-intermediate.pem` (the build embeds `capsule-root.pem`
+into the ROM and verifies signatures against both), then run:
 
 ```sh
 nix build .#<board>-capsule
-CAPSULE_SIGNER="$(<signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
-  nix shell --inputs-from . nixpkgs#libjcat nixpkgs#gcab nixpkgs#zstd nixpkgs#python3 \
-  nixpkgs#openssl nixpkgs#jq nixpkgs#gnutar nixpkgs#xz -c .github/release.sh <board>
+CAPSULE_SIGNER="$(cat signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
+  nix shell --inputs-from . nixpkgs#coreutils nixpkgs#libjcat nixpkgs#gcab nixpkgs#zstd \
+  nixpkgs#python3 nixpkgs#openssl nixpkgs#jq nixpkgs#gnutar nixpkgs#xz \
+  -c .github/release.sh <board>
 ```
 
 - Chain: root (`keys/capsule-root.pem`, built into the ROM) → intermediate
@@ -69,6 +72,8 @@ CAPSULE_SIGNER="$(<signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
 ## Risks and limits
 
 - A ROM built from your own commit has that commit's date as its version. Releases from older
-  commits aren't offered until upstream commits after it; flash a release to get back on track
+  commits aren't offered until upstream commits after it; to get back on track, check out an
+  upstream release commit (or `main`), build the image locally, and flash it with `flashprog`
 - One firmware copy: power loss during the write (about one minute) needs an external programmer
-- Not by capsule: flash layout, descriptor, ME. Use internal flashing with BIOS Lock off, or external
+- Not by capsule: flash layout, descriptor, ME. Use [internal flashing](install.md#internal-flashing)
+  with the service jumper and BIOS Lock off, or external

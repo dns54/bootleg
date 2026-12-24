@@ -52,7 +52,7 @@ measured, and the same flake always builds the same image.
 | | bootleg | Libreboot |
 |---|---|---|
 | Setup menu | Yes | No |
-| Measured boot | coreboot + EDK2 event log, all banks and setup options in PCR1 | No |
+| Measured boot | coreboot + EDK2 event log, SHA-1 & SHA-256 banks and setup options in PCR1 | No |
 | Updates | Signed capsules, fwupd, BIOS Lock stays on | Reflash only |
 | Descriptor and ME region | Locked to the CPU | Unlocked |
 | BIOS region | BIOS Lock (SMM-only writes) | Writable |
@@ -133,7 +133,7 @@ the licence texts are in `LICENSES/`.
 
 | Files | Licence |
 |---|---|
-| Nix code, build scripts | MIT |
+| Nix code, build scripts, board configs, devcontainer | MIT |
 | Docs, logo (`assets/logo.png`) | CC-BY-4.0 |
 | coreboot and board patches | GPL-2.0-only |
 | EDK2 patches | BSD-2-Clause-Patent |
@@ -141,7 +141,8 @@ the licence texts are in `LICENSES/`.
 The flash descriptor in `boards/*/blobs/` comes from Dell's stock firmware; bootleg doesn't
 license it.
 
-The firmware image itself contains coreboot (GPL-2.0-only), EDK2 (BSD-2-Clause-Patent), iPXE
-(GPL-2.0-or-later), and Intel FSP and microcode under Intel's licences. Each release includes the
-complete source it was built from; the components and their licences are listed in
-[docs/third-party.md](docs/third-party.md).
+The capsule image itself contains coreboot (GPL-2.0-only), libgfxinit/libhwbase (GPL-2.0-or-later),
+EDK2 (BSD-2-Clause-Patent), iPXE (GPL-2.0-or-later), the bootsplash logo (CC-BY-4.0), Dell's VBT,
+and Intel FSP and microcode under Intel's licences; locally built full images also include the donor
+Intel ME. Each release includes the complete source it was built from; the components and their
+licences are listed in [docs/third-party.md](docs/third-party.md).

@@ -14,7 +14,7 @@ Generic steps: [building](building.md), [installing](install.md), [updates](upda
 | Item | Value |
 |---|---|
 | coreboot board | `src/mainboard/dell/sklkbl_desktops`, variant `optiplex_3050`, `CONFIG_BOARD_DELL_OPTIPLEX_3050` |
-| SoC / PCH | Kaby Lake, 200-series PCH-H (Sunrise Point), FSP 2.0 |
+| SoC / PCH | Kaby Lake, 200-series PCH-H (Union Point), FSP 2.0 |
 | CPU | 6th/7th gen; 8th/9th gen Coffee Lake (tested: i3-9100T) |
 | Memory | 2× DDR4 SO-DIMM. Dell: 32 GB max. Coffee Lake: 64 GB (2× 32 GB) |
 | Flash | 16 MiB SPI, SOIC-8, soldered, next to the RAM. Descriptor VSCC: Winbond W25Q128, Macronix MX25L128, GigaDevice GD25Q128, Micron N25Q128 |
@@ -38,12 +38,18 @@ Or with Nix directly:
 nix build .#optiplex-3050
 ```
 
+## Disassembly
+
+- Disconnect power, loosen the rear thumbscrew, and slide the top cover forward and off
+- Push the blue release latch on the 2.5" drive caddy and lift it out to access the RAM, the SOIC-8 SPI flash chip, and the service jumper
+
 ## Internal flashing
 
-- Setup → **BIOS Lock** off
+- If reflashing from bootleg: Setup → System Configuration → System Features → Security Options → **BIOS Lock** off (not needed on stock Dell firmware)
 - Short the service jumper (near the RAM, under the drive bay). It lifts the descriptor and ME locks (FDOPSS = 0)
-- Boot without kernel lockdown, flash with flashprog: [install.md](install.md#internal-flashing)
-- Cut power after verifying
+- Boot a Linux live USB without kernel lockdown, back up the ROM, and flash with flashprog: [install.md](install.md#internal-flashing)
+- After `VERIFIED`, run `sync` (if not on a live USB) and cut AC power
+- Remove the service jumper before powering back on so the descriptor and ME write locks take effect
 
 ## External flashing
 

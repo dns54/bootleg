@@ -14,7 +14,7 @@ Linux distribution (`x86_64` or `arm64`):
 ./build optiplex-3050
 ```
 
-Outputs are copied into `out/<target>/` (for example, `out/optiplex-3050/bootleg-optiplex-3050-<version>.rom`).
+Outputs are copied into `out/<target>/` (for example, `out/optiplex-3050/bootleg-optiplex-3050-<version>+g<commit>.rom`).
 Nix state stays inside a named container volume (`bootleg-nix-*`) and never touches the host system.
 
 Other subcommands:
@@ -52,7 +52,7 @@ Each `boards/<board>/` has two outputs.
 
 | Target | Result |
 |---|---|
-| `<board>` (`nix build .#<board>`) | Full image: `bootleg-<board>-<version>.rom`. Contains the Intel ME, so don't publish it |
+| `<board>` (`nix build .#<board>`) | Full image: `bootleg-<board>-<version>+g<commit>.rom`. Contains the Intel ME, so don't publish it |
 | `<board>-capsule` (`nix build .#<board>-capsule`) | No ME: unsigned capsule payload (`coreboot.rmap.rom`), BIOS region, descriptor |
 
 ## Full image
@@ -61,11 +61,11 @@ Each `boards/<board>/` has two outputs.
   before using it unless you pass `--accept-flake-config`, which `./build` enables automatically)
 - Fetches the ME donor
 - Runs me_cleaner and deguard
-- Checks: ME hash, both regions, descriptor locks
+- Checks: ME hash, all regions (`descriptor`, `bios`, `intel_me`), and descriptor locks (verified when building the descriptor)
 
 ## Version
 
-- The commit date, `YYMMDDHHMM` in UTC
+- The commit date, `YYMMDDHHMM` in UTC (or the current UTC time with a `-dirty` suffix on uncommitted trees)
 - Shown as `bootleg <version>+g<commit>` (SMBIOS BIOS version); the same number is the ESRT version
 
 ## Board layout

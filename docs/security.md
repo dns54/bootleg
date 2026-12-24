@@ -27,7 +27,7 @@ Default: Microsoft keys enrolled, Secure Boot off.
 | Layer | Protects | Lifted by |
 |---|---|---|
 | Descriptor master locks | Descriptor and ME region, against the CPU, also SMM | Board's descriptor override (service jumper) |
-| **BIOS Lock** (setup → Security, default on) | BIOS region: SMM-only writes, so EFI variables and capsules still work | Off in setup |
+| **BIOS Lock** (System Configuration → System Features → Security Options, default on) | BIOS region: SMM-only writes, so EFI variables and capsules still work | Off in setup |
 | Kernel lockdown (`lockdown=integrity`) | Raw hardware access from root: `/dev/mem`, I/O ports, SMM handler, flashprog | Booting without it |
 
 - Always on: SPI configuration lock, BIOS interface lock, SMI lock, SMRAM lock
@@ -55,7 +55,7 @@ Default: Microsoft keys enrolled, Secure Boot off.
 
 | PCR | Extra measurements |
 |---|---|
-| 1 | Every setup option (`EV_EFI_VARIABLE_DRIVER_CONFIG`, name order), chassis intrusion, RTC power lost |
+| 1 | Non-volatile coreboot setup options (`EV_EFI_VARIABLE_DRIVER_CONFIG`, name order); chassis intrusion and RTC power lost (when Chassis Intrusion is not Disabled) |
 | 7 | Secure Boot variables |
 
 - Platform hierarchy: random password after physical-presence requests. Owner and lockout operations unaffected

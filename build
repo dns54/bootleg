@@ -95,11 +95,22 @@ cmd_build() {
   esac
 
   out_dir="$root/out/$target"
+  tmp=''
+  tmp_tar=''
+  cleanup() {
+    [ -n "$tmp_tar" ] && rm -f "$tmp_tar"
+    if [ -n "$tmp" ] && [ -e "$tmp" ]; then
+      chmod -R u+w "$tmp" 2>/dev/null || :
+      rm -rf "$tmp"
+    fi
+  }
 
   if use_native_nix; then
     mkdir -p "$root/out"
     tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
-    trap 'chmod -R u+w "$tmp" 2>/dev/null || :; rm -rf "$tmp"' EXIT INT TERM
+    trap 'cleanup' EXIT
+    trap 'cleanup; exit 130' INT
+    trap 'cleanup; exit 143' TERM
     (cd "$root" && nix --extra-experimental-features 'nix-command flakes' --accept-flake-config \
       build --no-write-lock-file --out-link "$tmp/.result" ".#$target" "$@")
     src=$(readlink -f "$tmp/.result")
@@ -119,7 +130,10 @@ cmd_build() {
 
     mkdir -p "$root/out"
     tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
-    trap 'chmod -R u+w "$tmp" 2>/dev/null || :; rm -rf "$tmp"' EXIT INT TERM
+    tmp_tar="$tmp.tar"
+    trap 'cleanup' EXIT
+    trap 'cleanup; exit 130' INT
+    trap 'cleanup; exit 143' TERM
     run_container ro raw sh -c '
       p=$(readlink -f "/nix/var/nix/gcroots/bootleg/$1")
       if [ -d "$p" ]; then
@@ -127,7 +141,14 @@ cmd_build() {
       else
         exec tar --mode=u+w -C "$(dirname "$p")" -cf - "$(basename "$p")"
       fi
-    ' _ "$target" | tar -C "$tmp" -xf -
+    ' _ "$target" > "$tmp_tar"
+    if [ ! -s "$tmp_tar" ]; then
+      printf 'error: failed to export build output for %s\n' "$target" >&2
+      exit 1
+    fi
+    tar -C "$tmp" -xf "$tmp_tar"
+    rm -f "$tmp_tar"
+    tmp_tar=''
   fi
 
   chmod 755 "$tmp"
