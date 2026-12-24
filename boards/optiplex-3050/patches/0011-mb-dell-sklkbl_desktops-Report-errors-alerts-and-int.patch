@@ -69,21 +69,21 @@ Dasharo's boards.
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  .../dell/sklkbl_desktops/Makefile.mk          |   1 +
- src/mainboard/dell/sklkbl_desktops/cfr.c      |  71 ++++++++++-
- src/mainboard/dell/sklkbl_desktops/diag.c     | 112 ++++++++++++++++++
+ src/mainboard/dell/sklkbl_desktops/cfr.c      |  78 ++++++++++-
+ src/mainboard/dell/sklkbl_desktops/diag.c     | 123 ++++++++++++++++++
  src/mainboard/dell/sklkbl_desktops/diag.h     |  30 +++++
  .../dell/sklkbl_desktops/intrusion.h          |  12 ++
- src/mainboard/dell/sklkbl_desktops/ramstage.c |  70 ++++++++++-
+ src/mainboard/dell/sklkbl_desktops/ramstage.c |  87 ++++++++++++-
  .../variants/optiplex_3050/early_gpio.c       |   1 +
  .../variants/optiplex_3050/hda_verb.c         |   5 +-
  .../variants/optiplex_3050/romstage.c         |   6 +
- 9 files changed, 304 insertions(+), 4 deletions(-)
+ 9 files changed, 339 insertions(+), 4 deletions(-)
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.c
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.h
  create mode 100644 src/mainboard/dell/sklkbl_desktops/intrusion.h
 
 diff --git a/src/mainboard/dell/sklkbl_desktops/Makefile.mk b/src/mainboard/dell/sklkbl_desktops/Makefile.mk
-index 3342274289..ddf7f8f950 100644
+index 33422742..ddf7f8f9 100644
 --- a/src/mainboard/dell/sklkbl_desktops/Makefile.mk
 +++ b/src/mainboard/dell/sklkbl_desktops/Makefile.mk
 @@ -1,6 +1,7 @@
@@ -95,19 +95,21 @@ index 3342274289..ddf7f8f950 100644
  
  romstage-y += variants/$(VARIANT_DIR)/romstage.c
 diff --git a/src/mainboard/dell/sklkbl_desktops/cfr.c b/src/mainboard/dell/sklkbl_desktops/cfr.c
-index c264ad781c..a809752332 100644
+index c264ad78..89fd74d6 100644
 --- a/src/mainboard/dell/sklkbl_desktops/cfr.c
 +++ b/src/mainboard/dell/sklkbl_desktops/cfr.c
-@@ -4,6 +4,8 @@
+@@ -3,7 +3,10 @@
+ #include <boot/coreboot_tables.h>
  #include <drivers/option/cfr_frontend.h>
  #include <intelblocks/cfr.h>
++#include <option.h>
  #include <soc/cfr.h>
 +#include "diag.h"
 +#include "intrusion.h"
  
  /* coreboot's IGD objects without their dependency on igd_enabled, which isn't in the menu */
  static const struct sm_object dell_igd_dvmt = SM_DECLARE_ENUM({
-@@ -126,10 +128,64 @@ static const struct sm_object audio = SM_DECLARE_BOOL({
+@@ -126,10 +129,70 @@ static const struct sm_object audio = SM_DECLARE_BOOL({
  static const struct sm_object speaker = SM_DECLARE_BOOL({
  	.opt_name	= "speaker",
  	.ui_name	= "Enable Internal Speaker",
@@ -117,6 +119,12 @@ index c264ad781c..a809752332 100644
  	.default_value	= true,
  }, WITH_DEP_VALUES(&audio, true));
  
++static void update_beep_codes(struct sm_object *new)
++{
++	if (!get_uint_option("audio", 1))
++		new->sm_enum.flags |= CFR_OPTFLAG_SUPPRESS;
++}
++
 +static const struct sm_object beep_codes = SM_DECLARE_ENUM({
 +	.opt_name	= "beep_codes",
 +	.ui_name	= "Beep Codes",
@@ -130,7 +138,7 @@ index c264ad781c..a809752332 100644
 +				{ "Errors",		BEEP_CODES_ERRORS		},
 +				{ "Errors and POST",	BEEP_CODES_ERRORS_AND_POST	},
 +				SM_ENUM_VALUE_END					},
-+}, WITH_DEP_VALUES(&speaker, true));
++}, WITH_DEP_VALUES(&speaker, true), WITH_CALLBACK(update_beep_codes));
 +
 +static void update_boot_alerts(struct sm_object *new)
 +{
@@ -173,7 +181,7 @@ index c264ad781c..a809752332 100644
  static struct sm_obj_form security = {
  	.ui_name = "Security Options",
  	.obj_list = (const struct sm_object *[]) {
-@@ -212,6 +268,18 @@ static struct sm_obj_form devices = {
+@@ -212,6 +275,18 @@ static struct sm_obj_form devices = {
  		&m2_ssd,
  		&audio,
  		&speaker,
@@ -192,7 +200,7 @@ index c264ad781c..a809752332 100644
  		NULL
  	},
  };
-@@ -225,6 +293,7 @@ static struct sm_obj_form *sm_root[] = {
+@@ -225,6 +300,7 @@ static struct sm_obj_form *sm_root[] = {
  	&pcie,
  	&power,
  	&devices,
@@ -202,10 +210,10 @@ index c264ad781c..a809752332 100644
  
 diff --git a/src/mainboard/dell/sklkbl_desktops/diag.c b/src/mainboard/dell/sklkbl_desktops/diag.c
 new file mode 100644
-index 0000000000..6afb8a668d
+index 00000000..8ba47bb6
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/diag.c
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,123 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#define __SIMPLE_DEVICE__
@@ -276,6 +284,12 @@ index 0000000000..6afb8a668d
 +/* Memory errors beep in romstage, before ramstage opens the beep path. The BAR is free this early. */
 +static void romstage_open_beep_path(void)
 +{
++	static const u32 reset_verbs[] = {
++		AZALIA_RESET(1),
++	};
++	static const u32 d0_verb[] = {
++		0x00170500,	/* 0x01: AFG power state D0 */
++	};
 +	const pci_devfn_t dev = PCH_DEV_HDA;
 +	u8 *const base = (u8 *)EARLY_I2C_BASE_ADDRESS;
 +
@@ -288,6 +302,11 @@ index 0000000000..6afb8a668d
 +		return;
 +	/* The codec asks for an address within 521 us, then needs time to come out of reset */
 +	mdelay(10);
++	/* An OS driver's codec settings survive a warm reset */
++	azalia_program_verb_table(base, reset_verbs, ARRAY_SIZE(reset_verbs));
++	mdelay(2);
++	azalia_program_verb_table(base, d0_verb, ARRAY_SIZE(d0_verb));
++	mdelay(2);
 +	diag_open_beep_path(base);
 +}
 +
@@ -320,7 +339,7 @@ index 0000000000..6afb8a668d
 +}
 diff --git a/src/mainboard/dell/sklkbl_desktops/diag.h b/src/mainboard/dell/sklkbl_desktops/diag.h
 new file mode 100644
-index 0000000000..c471d7c4f7
+index 00000000..c471d7c4
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/diag.h
 @@ -0,0 +1,30 @@
@@ -356,7 +375,7 @@ index 0000000000..c471d7c4f7
 +#endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/intrusion.h b/src/mainboard/dell/sklkbl_desktops/intrusion.h
 new file mode 100644
-index 0000000000..1c6da0a127
+index 00000000..1c6da0a1
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/intrusion.h
 @@ -0,0 +1,12 @@
@@ -373,10 +392,17 @@ index 0000000000..1c6da0a127
 +
 +#endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index 3f400f82b5..394963d8ba 100644
+index 3f400f82..b3dc46c0 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-@@ -10,8 +10,13 @@
+@@ -1,5 +1,6 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ 
++#include <acpi/acpi.h>
+ #include <acpi/acpi_gnvs.h>
+ #include <acpi/acpigen.h>
+ #include <bootstate.h>
+@@ -10,8 +11,13 @@
  #include <cpu/x86/msr.h>
  #include <halt.h>
  #include <intelblocks/pmclib.h>
@@ -390,7 +416,7 @@ index 3f400f82b5..394963d8ba 100644
  #include <soc/pci_devs.h>
  #include <soc/pm.h>
  #include <soc/pmc.h>
-@@ -19,7 +24,8 @@
+@@ -19,7 +25,8 @@
  #include <soc/soc_chip.h>
  #include <static.h>
  #include "../../../include/variant/gpio.h"
@@ -400,7 +426,7 @@ index 3f400f82b5..394963d8ba 100644
  
  void mainboard_silicon_init_params(FSP_SIL_UPD *params)
  {
-@@ -608,6 +614,66 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
+@@ -608,6 +615,82 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
  		AZALIA_PIN_CFG(0, 0x14, AZALIA_PIN_CFG_NC(0)),
  	};
  
@@ -421,39 +447,55 @@ index 3f400f82b5..394963d8ba 100644
 + */
 +static bool intrusion_alert;
 +
-+static void measure_tamper(const char *event, size_t size)
++static void measure_tamper(const char *event, size_t size, bool s3_resume)
 +{
 +	struct tpm_digests digests;
 +
 +	printk(BIOS_WARNING, "Tamper event: %s\n", event);
-+	if (CONFIG(TPM_MEASURED_BOOT) && tpm_make_digests(event, size, NULL, &digests))
++	if (!CONFIG(TPM_MEASURED_BOOT) || !tpm_make_digests(event, size, NULL, &digests))
++		return;
++	if (s3_resume)
++		tlcl_extend(1, digests.values);
++	else
 +		tpm_extend_pcr(1, digests.values, event);
 +}
 +
-+static void chassis_intrusion(void *arg)
++static void chassis_intrusion_clear(void *arg)
++{
++	if (acpi_is_wakeup_s3())
++		return;
++
++	if (get_uint_option("clear_intrusion", 0)) {
++		if (set_uint_option("clear_intrusion", 0) == CB_SUCCESS) {
++			tco_write_reg(TCO2_STS, TCO2_INTRD_DET);
++			printk(BIOS_INFO, "Chassis intrusion cleared\n");
++		} else {
++			printk(BIOS_ERR, "Failed to reset clear_intrusion option; keeping latch\n");
++		}
++	}
++}
++
++static void chassis_intrusion_measure(void *arg)
 +{
 +	const char event[] = "Chassis intrusion";
 +	const char rtc_event[] = "RTC power lost";
 +	const unsigned int mode = get_uint_option("chassis_intrusion", INTRUSION_ENABLED);
 +	const struct chipset_power_state *ps = pmc_get_power_state();
++	const bool s3_resume = acpi_is_wakeup_s3();
 +	bool intrusion;
-+
-+	if (get_uint_option("clear_intrusion", 0)) {
-+		tco_write_reg(TCO2_STS, TCO2_INTRD_DET);
-+		set_uint_option("clear_intrusion", 0);
-+		printk(BIOS_INFO, "Chassis intrusion cleared\n");
-+	}
 +
 +	intrusion = mode != INTRUSION_DISABLED && (tco_read_reg(TCO2_STS) & TCO2_INTRD_DET);
 +	intrusion_alert = intrusion && mode == INTRUSION_ENABLED;
 +	if (mode != INTRUSION_DISABLED && ps && (ps->gen_pmcon_b & RTC_BATTERY_DEAD))
-+		measure_tamper(rtc_event, sizeof(rtc_event));
++		measure_tamper(rtc_event, sizeof(rtc_event), s3_resume);
 +	if (intrusion)
-+		measure_tamper(event, sizeof(event));
++		measure_tamper(event, sizeof(event), s3_resume);
 +}
 +
-+/* Before the SPI lockdown on BS_DEV_RESOURCES exit, which blocks option writes outside SMM */
-+BOOT_STATE_INIT_ENTRY(BS_DEV_INIT_CHIPS, BS_ON_EXIT, chassis_intrusion, NULL);
++/* Clear before the SPI lockdown on BS_DEV_RESOURCES exit, which blocks option writes outside SMM */
++BOOT_STATE_INIT_ENTRY(BS_DEV_INIT_CHIPS, BS_ON_EXIT, chassis_intrusion_clear, NULL);
++/* Measure after init_tpm_dev() on BS_DEV_INIT exit so TPM is ready on both cold boot and S3 */
++BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_ENTRY, chassis_intrusion_measure, NULL);
 +
 +unsigned int boot_alerts(void)
 +{
@@ -469,7 +511,7 @@ index 3f400f82b5..394963d8ba 100644
 +	return alerts;
  }
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c
-index 9bc7013f18..92d6f2a54c 100644
+index 9bc7013f..92d6f2a5 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c
 @@ -12,6 +12,7 @@
@@ -481,7 +523,7 @@ index 9bc7013f18..92d6f2a54c 100644
  
  // #endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c
-index 621e4f7a52..1624e7b2fc 100644
+index 621e4f7a..1624e7b2 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c
 @@ -6,7 +6,10 @@ const u32 cim_verb_data[] = {
@@ -497,7 +539,7 @@ index 621e4f7a52..1624e7b2fc 100644
  	/* Pin Widget Verb Table */
  
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c
-index 501b254232..5fe3f9d733 100644
+index 501b2542..5fe3f9d7 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c
 @@ -1,12 +1,18 @@
