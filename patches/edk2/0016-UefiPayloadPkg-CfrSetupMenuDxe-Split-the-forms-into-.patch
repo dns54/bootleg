@@ -18,19 +18,19 @@ Option variables don't change, only where the options show up.
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  .../CfrSetupMenuDxe/CfrSetupMenuDxe.inf       |   1 +
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c    |  43 ++++++--
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h    |  20 +++-
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c | 104 ++++++++++++++----
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c    |  51 ++++++--
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h    |  20 ++-
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c | 119 ++++++++++++++----
  UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c |   5 +-
  .../CfrSetupMenuDxe/SetupMenuNVDataStruc.h    |   5 +
  .../CfrSetupMenuDxe/SetupMenuStrings.uni      |   4 +
- .../CfrSetupMenuDxe/SystemFeaturesVfr.Vfr     |  31 ++++++
+ .../CfrSetupMenuDxe/SystemFeaturesVfr.Vfr     |  31 +++++
  .../Include/Guid/CfrSetupMenuGuid.h           |   1 +
- 9 files changed, 178 insertions(+), 36 deletions(-)
+ 9 files changed, 201 insertions(+), 36 deletions(-)
  create mode 100644 UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr
 
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf b/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf
-index ceaa96bee3..f4aaf4edbe 100644
+index ceaa96be..f4aaf4ed 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf
 @@ -20,6 +20,7 @@
@@ -42,7 +42,7 @@ index ceaa96bee3..f4aaf4edbe 100644
  
  [Packages]
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c
-index 4c47531505..07eae941bc 100644
+index 4c475315..7b3e2fb3 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c
 @@ -28,6 +28,8 @@ CfrSetupMenuEntryPoint (
@@ -54,7 +54,7 @@ index 4c47531505..07eae941bc 100644
  
    //
    // If the bootloader did not provide any CFR forms, do not register the menu.
-@@ -56,16 +58,31 @@ CfrSetupMenuEntryPoint (
+@@ -56,16 +58,39 @@ CfrSetupMenuEntryPoint (
    ASSERT_EFI_ERROR (Status);
  
    //
@@ -79,7 +79,9 @@ index 4c47531505..07eae941bc 100644
 +                                            CfrSetupMenuDxeStrings,
 +                                            NULL
 +                                            );
-+    ASSERT (mSetupMenuPrivate.PlatformHiiHandle != NULL);
++    if (mSetupMenuPrivate.PlatformHiiHandle == NULL) {
++      DEBUG ((DEBUG_ERROR, "CFR: Failed to add Platform Setup Menu HII packages\n"));
++    }
 +  }
 +
 +  if (FeatureForms) {
@@ -90,12 +92,18 @@ index 4c47531505..07eae941bc 100644
 +                                            CfrSetupMenuDxeStrings,
 +                                            NULL
 +                                            );
-+    ASSERT (mSetupMenuPrivate.FeaturesHiiHandle != NULL);
++    if (mSetupMenuPrivate.FeaturesHiiHandle == NULL) {
++      DEBUG ((DEBUG_ERROR, "CFR: Failed to add System Features HII packages\n"));
++    }
++  }
++
++  if ((mSetupMenuPrivate.PlatformHiiHandle == NULL) && (mSetupMenuPrivate.FeaturesHiiHandle == NULL)) {
++    return EFI_OUT_OF_RESOURCES;
 +  }
  
    //
    // Insert runtime components from bootloader's CFR table.
-@@ -112,7 +129,13 @@ CfrSetupMenuUnload (
+@@ -112,7 +137,13 @@ CfrSetupMenuUnload (
    //
    // Remove our HII data
    //
@@ -111,7 +119,7 @@ index 4c47531505..07eae941bc 100644
    CfrCleanupLockAtBoot ();
  
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h
-index 568226b7d8..649a6d7acc 100644
+index 568226b7..649a6d7a 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h
 @@ -19,6 +19,7 @@
@@ -163,10 +171,10 @@ index 568226b7d8..649a6d7acc 100644
    Register a ReadyToBoot callback that write-locks CFR variables marked
    CFR_OPTFLAG_LOCK_AT_BOOT.
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c
-index 6dc441f5c8..a0dc558c03 100644
+index 6dc441f5..fda3ac74 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c
-@@ -1034,7 +1034,39 @@ CfrProcessCharacterOption (
+@@ -1034,7 +1034,43 @@ CfrProcessCharacterOption (
  }
  
  /**
@@ -193,6 +201,10 @@ index 6dc441f5c8..a0dc558c03 100644
 +       GuidHob = GetNextGuidHob (&gEfiCfrSetupMenuFormGuid, GET_NEXT_HOB (GuidHob)))
 +  {
 +    Form = GET_GUID_HOB_DATA (GuidHob);
++    if ((Form->flags & CFR_OPTFLAG_SUPPRESS) != 0) {
++      continue;
++    }
++
 +    if (Form->flags & CFR_OPTFLAG_PLATFORM) {
 +      *PlatformForms = TRUE;
 +    } else {
@@ -207,7 +219,7 @@ index 6dc441f5c8..a0dc558c03 100644
  
  **/
  VOID
-@@ -1043,6 +1075,8 @@ CfrCreateRuntimeComponents (
+@@ -1043,6 +1079,8 @@ CfrCreateRuntimeComponents (
    VOID
    )
  {
@@ -216,7 +228,7 @@ index 6dc441f5c8..a0dc558c03 100644
    VOID                *StartOpCodeHandle;
    VOID                *EndOpCodeHandle;
    EFI_IFR_GUID_LABEL  *StartLabel;
-@@ -1057,22 +1091,25 @@ CfrCreateRuntimeComponents (
+@@ -1057,22 +1095,25 @@ CfrCreateRuntimeComponents (
    //
    // Allocate GUIDed markers at runtime component offset in IFR
    //
@@ -253,10 +265,15 @@ index 6dc441f5c8..a0dc558c03 100644
  
    EndLabel = (EFI_IFR_GUID_LABEL *)HiiCreateGuidOpCode (
                                         EndOpCodeHandle,
-@@ -1092,6 +1129,14 @@ CfrCreateRuntimeComponents (
+@@ -1092,6 +1133,23 @@ CfrCreateRuntimeComponents (
    while (GuidHob != NULL) {
      CfrFormHob = GET_GUID_HOB_DATA (GuidHob);
  
++    if ((CfrFormHob->flags & CFR_OPTFLAG_SUPPRESS) != 0) {
++      GuidHob = GetNextGuidHob (&gEfiCfrSetupMenuFormGuid, GET_NEXT_HOB (GuidHob));
++      continue;
++    }
++
 +    //
 +    // [0]: Platform Setup Menu, [1]: System Features
 +    //
@@ -264,11 +281,15 @@ index 6dc441f5c8..a0dc558c03 100644
 +    StartOpCodeHandle           = StartOpCodeHandles[Index];
 +    mSetupMenuPrivate.HiiHandle = Index == 0 ? mSetupMenuPrivate.PlatformHiiHandle :
 +                                  mSetupMenuPrivate.FeaturesHiiHandle;
++    if (mSetupMenuPrivate.HiiHandle == NULL) {
++      GuidHob = GetNextGuidHob (&gEfiCfrSetupMenuFormGuid, GET_NEXT_HOB (GuidHob));
++      continue;
++    }
 +
      ProcessedLength = 0;
      CfrProcessFormOption (
        CfrFormHob,
-@@ -1156,18 +1201,29 @@ CfrCreateRuntimeComponents (
+@@ -1156,18 +1214,31 @@ CfrCreateRuntimeComponents (
      GuidHob = GetNextGuidHob (&gEfiCfrSetupMenuFormGuid, GET_NEXT_HOB (GuidHob));
    }
  
@@ -283,6 +304,8 @@ index 6dc441f5c8..a0dc558c03 100644
 -             EndOpCodeHandle
 -             );
 -  ASSERT_EFI_ERROR (Status);
++  mSetupMenuPrivate.HiiHandle = NULL;
++
 +  if (mSetupMenuPrivate.PlatformHiiHandle != NULL) {
 +    Status = HiiUpdateForm (
 +               mSetupMenuPrivate.PlatformHiiHandle,
@@ -311,7 +334,7 @@ index 6dc441f5c8..a0dc558c03 100644
    HiiFreeOpCodeHandle (EndOpCodeHandle);
  }
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c
-index e725894a40..c87142a1a7 100644
+index e725894a..c87142a1 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c
 @@ -23,6 +23,8 @@ SETUP_MENU_CALLBACK_DATA  mSetupMenuPrivate = {
@@ -334,7 +357,7 @@ index e725894a40..c87142a1a7 100644
  HII_VENDOR_DEVICE_PATH  mSetupMenuHiiVendorDevicePath = {
    {
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuNVDataStruc.h b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuNVDataStruc.h
-index 1e3b2a80e1..dcea9774d0 100644
+index 1e3b2a80..dcea9774 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuNVDataStruc.h
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuNVDataStruc.h
 @@ -14,6 +14,11 @@
@@ -350,7 +373,7 @@ index 1e3b2a80e1..dcea9774d0 100644
  #define LABEL_RT_COMP_START  0x0001
  #define CFR_COMPONENT_START  0x1000
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuStrings.uni b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuStrings.uni
-index 708e224e5f..8868c71690 100644
+index 708e224e..8868c716 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuStrings.uni
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuStrings.uni
 @@ -9,6 +9,10 @@
@@ -366,7 +389,7 @@ index 708e224e5f..8868c71690 100644
  #string STR_INVALID_STRING  #language en-US  "INVALID"
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr b/UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr
 new file mode 100644
-index 0000000000..20f14dfc6e
+index 00000000..20f14dfc
 --- /dev/null
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr
 @@ -0,0 +1,31 @@
@@ -402,7 +425,7 @@ index 0000000000..20f14dfc6e
 +
 +endformset;
 diff --git a/UefiPayloadPkg/Include/Guid/CfrSetupMenuGuid.h b/UefiPayloadPkg/Include/Guid/CfrSetupMenuGuid.h
-index e4ead82d61..96a345f2a7 100644
+index e4ead82d..96a345f2 100644
 --- a/UefiPayloadPkg/Include/Guid/CfrSetupMenuGuid.h
 +++ b/UefiPayloadPkg/Include/Guid/CfrSetupMenuGuid.h
 @@ -41,6 +41,7 @@ enum cfr_option_flags {

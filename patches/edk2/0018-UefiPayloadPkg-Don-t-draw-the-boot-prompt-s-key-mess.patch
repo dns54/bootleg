@@ -27,11 +27,11 @@ them there too.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManager.c                     | 44 +++++++++++++++----
- 1 file changed, 35 insertions(+), 9 deletions(-)
+ .../PlatformBootManager.c                     | 49 +++++++++++++++----
+ 1 file changed, 40 insertions(+), 9 deletions(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 034cef0b8e..f746b8a0f0 100644
+index 04c77bf6..a1d2c552 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 @@ -10,6 +10,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -94,16 +94,17 @@ index 034cef0b8e..f746b8a0f0 100644
    }
  
    return EFI_SUCCESS;
-@@ -655,6 +659,8 @@ PlatformBootManagerAfterConsole (
+@@ -661,6 +665,9 @@ PlatformBootManagerAfterConsole (
    EFI_GRAPHICS_OUTPUT_BLT_PIXEL  White;
    EFI_STATUS                     Status;
    BOOLEAN                        Alert;
 +  UINT64                         *OsIndications;
++  UINTN                          DataSize;
 +  BOOLEAN                        BootToSetup;
  
    Black.Blue = Black.Green = Black.Red = Black.Reserved = 0;
    White.Blue = White.Green = White.Red = White.Reserved = 0xFF;
-@@ -738,10 +744,28 @@ PlatformBootManagerAfterConsole (
+@@ -744,10 +751,32 @@ PlatformBootManagerAfterConsole (
  
    Alert = BootAlertsShow ();
  
@@ -111,14 +112,17 @@ index 034cef0b8e..f746b8a0f0 100644
 +  // The OS asked for setup, which BDS opens next: there is nothing to prompt for.
 +  //
 +  OsIndications = NULL;
-+  GetEfiGlobalVariable2 (EFI_OS_INDICATIONS_VARIABLE_NAME, (VOID **)&OsIndications, NULL);
-+  BootToSetup = (OsIndications != NULL) && ((*OsIndications & EFI_OS_INDICATIONS_BOOT_TO_FW_UI) != 0);
++  DataSize      = 0;
++  Status        = GetEfiGlobalVariable2 (EFI_OS_INDICATIONS_VARIABLE_NAME, (VOID **)&OsIndications, &DataSize);
++  BootToSetup   = (!EFI_ERROR (Status)) && (OsIndications != NULL) && (DataSize == sizeof (UINT64)) &&
++                  ((*OsIndications & EFI_OS_INDICATIONS_BOOT_TO_FW_UI) != 0);
 +  if (OsIndications != NULL) {
 +    FreePool (OsIndications);
 +  }
 +
 +  if (BootToSetup) {
 +    mBootPrompt = FALSE;
++    PlatformUnregisterBootManagerEntryNotifyCallback ();
 +    return;
 +  }
 +
@@ -128,11 +132,12 @@ index 034cef0b8e..f746b8a0f0 100644
 +  // so remove them here, or Esc and Enter draw over the boot loader.
    //
    if (PcdGet16 (PcdPlatformBootTimeOut) == 0) {
++    mBootPrompt = FALSE;
 +    PlatformUnregisterBootManagerEntryNotifyCallback ();
      return;
    }
  
-@@ -827,6 +851,8 @@ PlatformBootManagerUnableToBoot (
+@@ -833,6 +862,8 @@ PlatformBootManagerUnableToBoot (
      return;
    }
  

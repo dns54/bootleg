@@ -17,7 +17,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 17 insertions(+), 1 deletion(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index e125480f9b..d57a649287 100644
+index db7eabc9..cfee0031 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 @@ -415,7 +415,8 @@ PlatformRegisterBootManagerEntryNotifyCallback (
@@ -40,7 +40,7 @@ index e125480f9b..d57a649287 100644
    UINTN                         Index;
    UINTN                         Count;
    EFI_STATUS                    Status;
-@@ -449,19 +452,32 @@ PlatformRefreshAllBootOptions (
+@@ -449,9 +452,11 @@ PlatformRefreshAllBootOptions (
    }
  
    NetworkBoot = CfrOptionGetUint32 ("network_stack", FALSE) != 0;
@@ -50,7 +50,10 @@ index e125480f9b..d57a649287 100644
      IsNetwork = FALSE;
 +    IsUsb     = FALSE;
      for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
-       if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) && (DevicePathSubType (Node) == MSG_MAC_ADDR_DP)) {
+       if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) &&
+           ((DevicePathSubType (Node) == MSG_MAC_ADDR_DP) ||
+@@ -462,12 +467,23 @@ PlatformRefreshAllBootOptions (
+       {
          IsNetwork = TRUE;
        }
 +

@@ -27,22 +27,76 @@ Link: https://github.com/Dasharo/edk2/commit/27b3afc03924cc029d175269025a3af2921
 [Deividas Nastajus: only the Tcg2Dxe part, adapted to upstream Tcg2Dxe]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c | 140 +++++++++++++++++++-----------
- 1 file changed, 90 insertions(+), 50 deletions(-)
+ SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c | 299 ++++++++++++++++++++++--------
+ 1 file changed, 223 insertions(+), 76 deletions(-)
 
 diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
-index ea89b29001..9c9812b4d1 100644
+index ea89b290..70e23f6f 100644
 --- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 +++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
-@@ -1066,12 +1066,47 @@ GetDigestListBinSize (
+@@ -1066,12 +1066,121 @@ GetDigestListBinSize (
  }
  
  /**
 -  Copy TPML_DIGEST_VALUES compact binary into a buffer
++  Get TPML_DIGEST_VALUES compact binary buffer size, bounded by MaxSize.
++
++  @param[in]   DigestListBin  TPML_DIGEST_VALUES compact binary buffer.
++  @param[in]   MaxSize        Maximum valid size in bytes.
++  @param[out]  SizeOut        Computed size in bytes on success.
++
++  @retval TRUE   The digest list is well-formed and fits within MaxSize.
++  @retval FALSE  The digest list is truncated or contains an unknown algorithm.
++**/
++STATIC
++BOOLEAN
++GetDigestListBinSizeBounded (
++  IN  VOID    *DigestListBin,
++  IN  UINTN   MaxSize,
++  OUT UINT32  *SizeOut
++  )
++{
++  UINTN          Index;
++  UINT16         DigestSize;
++  UINTN          TotalSize;
++  UINT32         Count;
++  TPMI_ALG_HASH  HashAlg;
++
++  if (MaxSize < sizeof (Count)) {
++    return FALSE;
++  }
++
++  Count         = ReadUnaligned32 (DigestListBin);
++  TotalSize     = sizeof (Count);
++  DigestListBin = (UINT8 *)DigestListBin + sizeof (Count);
++  for (Index = 0; Index < Count; Index++) {
++    if (MaxSize - TotalSize < sizeof (HashAlg)) {
++      return FALSE;
++    }
++
++    HashAlg       = ReadUnaligned16 (DigestListBin);
++    TotalSize    += sizeof (HashAlg);
++    DigestListBin = (UINT8 *)DigestListBin + sizeof (HashAlg);
++
++    DigestSize = Tpm2GetHashSizeFromAlgo (HashAlg);
++    if ((DigestSize == 0) || (MaxSize - TotalSize < DigestSize)) {
++      return FALSE;
++    }
++
++    TotalSize    += DigestSize;
++    DigestListBin = (UINT8 *)DigestListBin + DigestSize;
++  }
++
++  *SizeOut = (UINT32)TotalSize;
++  return TRUE;
++}
++
++/**
 +  Find the digest of one hash algorithm in a TPML_DIGEST_VALUES compact binary.
 +
-+  @param[in]  DigestListBin  TPML_DIGEST_VALUES compact binary buffer.
-+  @param[in]  HashAlg        Hash algorithm to look for.
++  @param[in]  DigestListBin      TPML_DIGEST_VALUES compact binary buffer.
++  @param[in]  DigestListBinSize  Validated size of DigestListBin in bytes.
++  @param[in]  HashAlg            Hash algorithm to look for.
 +
 +  @return The digest, or NULL if the list has none for HashAlg.
 +**/
@@ -50,24 +104,43 @@ index ea89b29001..9c9812b4d1 100644
 +VOID *
 +FindHashInDigestListBin (
 +  IN VOID           *DigestListBin,
++  IN UINTN          DigestListBinSize,
 +  IN TPMI_ALG_HASH  HashAlg
 +  )
 +{
 +  UINTN          Index;
++  UINTN          Offset;
++  UINT16         DigestSize;
 +  UINT32         Count;
 +  TPMI_ALG_HASH  Alg;
 +
++  if (DigestListBinSize < sizeof (Count)) {
++    return NULL;
++  }
++
 +  Count         = ReadUnaligned32 (DigestListBin);
++  Offset        = sizeof (Count);
 +  DigestListBin = (UINT8 *)DigestListBin + sizeof (Count);
 +  for (Index = 0; Index < Count; Index++) {
++    if (DigestListBinSize - Offset < sizeof (Alg)) {
++      return NULL;
++    }
++
 +    Alg           = ReadUnaligned16 (DigestListBin);
++    Offset       += sizeof (Alg);
 +    DigestListBin = (UINT8 *)DigestListBin + sizeof (Alg);
++
++    DigestSize = Tpm2GetHashSizeFromAlgo (Alg);
++    if ((DigestSize == 0) || (DigestListBinSize - Offset < DigestSize)) {
++      return NULL;
++    }
 +
 +    if (Alg == HashAlg) {
 +      return DigestListBin;
 +    }
 +
-+    DigestListBin = (UINT8 *)DigestListBin + Tpm2GetHashSizeFromAlgo (Alg);
++    Offset       += DigestSize;
++    DigestListBin = (UINT8 *)DigestListBin + DigestSize;
 +  }
 +
 +  return NULL;
@@ -79,17 +152,19 @@ index ea89b29001..9c9812b4d1 100644
  
    @param[in,out]    Buffer                  Buffer to hold copied TPML_DIGEST_VALUES compact binary.
    @param[in]        DigestListBin           TPML_DIGEST_VALUES compact binary buffer.
++  @param[in]        DigestListBinSize       Validated size of DigestListBin in bytes.
    @param[in]        HashAlgorithmMask       HASH bits corresponding to the desired digests to copy.
 -  @param[out]       HashAlgorithmMaskCopied Pointer to HASH bits corresponding to the digests copied.
  
    @return The end of buffer to hold TPML_DIGEST_VALUES compact binary.
  **/
-@@ -1079,41 +1114,53 @@ VOID *
+@@ -1079,41 +1188,54 @@ VOID *
  CopyDigestListBinToBuffer (
    IN OUT VOID  *Buffer,
    IN VOID      *DigestListBin,
 -  IN UINT32    HashAlgorithmMask,
 -  OUT UINT32   *HashAlgorithmMaskCopied
++  IN UINTN     DigestListBinSize,
 +  IN UINT32    HashAlgorithmMask
    )
  {
@@ -124,13 +199,16 @@ index ea89b29001..9c9812b4d1 100644
 +  //
 +  for (Index = 0; Index < ARRAY_SIZE (HashAlgs); Index++) {
 +    HashAlg    = HashAlgs[Index];
-+    Digest     = FindHashInDigestListBin (DigestListBin, HashAlg);
++    Digest     = FindHashInDigestListBin (DigestListBin, DigestListBinSize, HashAlg);
 +    DigestSize = Tpm2GetHashSizeFromAlgo (HashAlg);
 +
 +    if (!Tpm2IsHashAlgSupportedInHashAlgorithmMask (HashAlg, HashAlgorithmMask)) {
 +      if (Digest != NULL) {
 +        DEBUG ((DEBUG_WARN, "%a(): Event log entry includes HashAlg (0x%x) unsupported by PCR bank\n", __func__, HashAlg));
 +      }
++
++      continue;
++    }
  
 -    if (Tpm2IsHashAlgSupportedInHashAlgorithmMask (HashAlg, HashAlgorithmMask)) {
 -      CopyMem (Buffer, &HashAlg, sizeof (HashAlg));
@@ -139,9 +217,6 @@ index ea89b29001..9c9812b4d1 100644
 -      Buffer = (UINT8 *)Buffer + DigestSize;
 -      DigestListCount++;
 -      (*HashAlgorithmMaskCopied) |= Tpm2GetHashMaskFromAlgo (HashAlg);
-+      continue;
-+    }
-+
 +    CopyMem (Buffer, &HashAlg, sizeof (HashAlg));
 +    Buffer = (UINT8 *)Buffer + sizeof (HashAlg);
 +
@@ -160,7 +235,7 @@ index ea89b29001..9c9812b4d1 100644
    }
  
    WriteUnaligned32 (DigestListCountPtr, DigestListCount);
-@@ -1603,12 +1650,10 @@ SetupEventLog (
+@@ -1603,12 +1725,10 @@ SetupEventLog (
    EFI_PHYSICAL_ADDRESS             Lasa;
    UINTN                            Index;
    VOID                             *DigestListBin;
@@ -173,7 +248,7 @@ index ea89b29001..9c9812b4d1 100644
    TCG_EfiSpecIDEventStruct         *TcgEfiSpecIdEventStruct;
    UINT8                            TempBuf[sizeof (TCG_EfiSpecIDEventStruct) + sizeof (UINT32) + (HASH_COUNT * sizeof (TCG_EfiSpecIdEventAlgorithmSize)) + sizeof (UINT8)];
    TCG_PCR_EVENT_HDR                SpecIdEvent;
-@@ -1874,11 +1919,11 @@ SetupEventLog (
+@@ -1874,11 +1994,14 @@ SetupEventLog (
        while (!EFI_ERROR (Status) &&
               (GuidHob.Raw = GetNextGuidHob (mTcg2EventInfo[Index].EventGuid, GuidHob.Raw)) != NULL)
        {
@@ -183,41 +258,35 @@ index ea89b29001..9c9812b4d1 100644
          switch (mTcg2EventInfo[Index].LogFormat) {
            case EFI_TCG2_EVENT_LOG_FORMAT_TCG_1_2:
 +            TcgEvent = AllocateCopyPool (GET_GUID_HOB_DATA_SIZE (GuidHob.Guid), GET_GUID_HOB_DATA (GuidHob.Guid));
-+            ASSERT (TcgEvent != NULL);
++            if (TcgEvent == NULL) {
++              Status = EFI_OUT_OF_RESOURCES;
++              break;
++            }
 +
              Status = TcgDxeLogEvent (
                         mTcg2EventInfo[Index].LogFormat,
                         TcgEvent,
-@@ -1888,8 +1933,15 @@ SetupEventLog (
+@@ -1888,49 +2011,76 @@ SetupEventLog (
                         );
              break;
            case EFI_TCG2_EVENT_LOG_FORMAT_TCG_2:
 -            DigestListBin     = (UINT8 *)TcgEvent + sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE);
-+            //
-+            // This is a storage for new header.
-+            //
-+            TcgEvent = AllocatePool (sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE) + sizeof (TPML_DIGEST_VALUES) + sizeof (UINT32));
-+            ASSERT (TcgEvent != NULL);
-+
-+            DigestListBin     = (UINT8 *)GET_GUID_HOB_DATA (GuidHob.Guid) + sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE);
-             DigestListBinSize = GetDigestListBinSize (DigestListBin);
-+            CopyMem (TcgEvent, GET_GUID_HOB_DATA (GuidHob.Guid), sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE));
-             //
-             // Save event size.
-             //
-@@ -1898,27 +1950,17 @@ SetupEventLog (
-             //
-             // Filter inactive digest in the event2 log from PEI HOB.
-             //
+-            DigestListBinSize = GetDigestListBinSize (DigestListBin);
+-            //
+-            // Save event size.
+-            //
+-            CopyMem (&EventSize, (UINT8 *)DigestListBin + DigestListBinSize, sizeof (UINT32));
+-            Event = (UINT8 *)DigestListBin + DigestListBinSize + sizeof (UINT32);
+-            //
+-            // Filter inactive digest in the event2 log from PEI HOB.
+-            //
 -            CopyMem (&TempDigestListBin, DigestListBin, GetDigestListBinSize (DigestListBin));
-             EventSizePtr = CopyDigestListBinToBuffer (
-+                             (UINT8 *)TcgEvent + sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE),
-                              DigestListBin,
+-            EventSizePtr = CopyDigestListBinToBuffer (
+-                             DigestListBin,
 -                             &TempDigestListBin,
 -                             mTcgDxeData.BsCap.ActivePcrBanks,
 -                             &HashAlgorithmMaskCopied
-+                             mTcgDxeData.BsCap.ActivePcrBanks
-                              );
+-                             );
 -            if (HashAlgorithmMaskCopied != mTcgDxeData.BsCap.ActivePcrBanks) {
 -              DEBUG ((
 -                DEBUG_ERROR,
@@ -225,26 +294,96 @@ index ea89b29001..9c9812b4d1 100644
 -                HashAlgorithmMaskCopied,
 -                mTcgDxeData.BsCap.ActivePcrBanks
 -                ));
--            }
- 
-             //
-             // Restore event size.
-             //
-             CopyMem (EventSizePtr, &EventSize, sizeof (UINT32));
++            {
++              UINTN  HobDataSize;
++              UINTN  PrefixSize;
++
++              HobDataSize = GET_GUID_HOB_DATA_SIZE (GuidHob.Guid);
++              PrefixSize  = sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE);
++              if (HobDataSize < PrefixSize + sizeof (UINT32)) {
++                TcgEvent = NULL;
++                DEBUG ((DEBUG_WARN, "%a(): Ignoring truncated TCG2 event HOB\n", __func__));
++                break;
++              }
++
++              DigestListBin = (UINT8 *)GET_GUID_HOB_DATA (GuidHob.Guid) + PrefixSize;
++              if (!GetDigestListBinSizeBounded (DigestListBin, HobDataSize - PrefixSize, &DigestListBinSize) ||
++                  (HobDataSize - PrefixSize - DigestListBinSize < sizeof (UINT32)))
++              {
++                TcgEvent = NULL;
++                DEBUG ((DEBUG_WARN, "%a(): Ignoring malformed TCG2 digest list in HOB\n", __func__));
++                break;
++              }
++
++              CopyMem (&EventSize, (UINT8 *)DigestListBin + DigestListBinSize, sizeof (UINT32));
++              if (EventSize > HobDataSize - PrefixSize - DigestListBinSize - sizeof (UINT32)) {
++                TcgEvent = NULL;
++                DEBUG ((DEBUG_WARN, "%a(): Ignoring truncated TCG2 event data in HOB\n", __func__));
++                break;
++              }
++
++              //
++              // This is a storage for new header.
++              //
++              TcgEvent = AllocatePool (PrefixSize + sizeof (TPML_DIGEST_VALUES) + sizeof (UINT32));
++              if (TcgEvent == NULL) {
++                Status = EFI_OUT_OF_RESOURCES;
++                break;
++              }
++
++              CopyMem (TcgEvent, GET_GUID_HOB_DATA (GuidHob.Guid), PrefixSize);
++              Event = (UINT8 *)DigestListBin + DigestListBinSize + sizeof (UINT32);
++              //
++              // Filter inactive digest in the event2 log from PEI HOB.
++              //
++              EventSizePtr = CopyDigestListBinToBuffer (
++                               (UINT8 *)TcgEvent + PrefixSize,
++                               DigestListBin,
++                               DigestListBinSize,
++                               mTcgDxeData.BsCap.ActivePcrBanks
++                               );
++
++              //
++              // Restore event size.
++              //
++              CopyMem (EventSizePtr, &EventSize, sizeof (UINT32));
++              DigestListBinSize = GetDigestListBinSize ((UINT8 *)TcgEvent + PrefixSize);
++
++              Status = TcgDxeLogEvent (
++                         mTcg2EventInfo[Index].LogFormat,
++                         TcgEvent,
++                         PrefixSize + DigestListBinSize + sizeof (UINT32),
++                         Event,
++                         EventSize
++                         );
++              break;
+             }
+-
+-            //
+-            // Restore event size.
+-            //
+-            CopyMem (EventSizePtr, &EventSize, sizeof (UINT32));
 -            DigestListBinSize = GetDigestListBinSize (DigestListBin);
-+            DigestListBinSize = GetDigestListBinSize ((UINT8 *)TcgEvent + sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE));
- 
-             Status = TcgDxeLogEvent (
-                        mTcg2EventInfo[Index].LogFormat,
-@@ -1931,6 +1973,7 @@ SetupEventLog (
+-
+-            Status = TcgDxeLogEvent (
+-                       mTcg2EventInfo[Index].LogFormat,
+-                       TcgEvent,
+-                       sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE) + DigestListBinSize + sizeof (UINT32),
+-                       Event,
+-                       EventSize
+-                       );
+-            break;
          }
  
-         FreePool (TcgEvent);
+-        FreePool (TcgEvent);
++        if (TcgEvent != NULL) {
++          FreePool (TcgEvent);
++        }
 +        GuidHob.Raw = GET_NEXT_HOB (GuidHob);
        }
      }
    }
-@@ -2871,13 +2914,10 @@ DriverEntry (
+@@ -2871,13 +3021,10 @@ DriverEntry (
      }
    }
  

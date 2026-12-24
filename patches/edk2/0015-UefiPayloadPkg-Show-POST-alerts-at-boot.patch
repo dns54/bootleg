@@ -22,19 +22,19 @@ connects, keeps it on past the delay and the beeps come out uneven.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManagerLib/BootAlerts.c       | 243 ++++++++++++++++++
+ .../PlatformBootManagerLib/BootAlerts.c       | 260 ++++++++++++++++++
  .../PlatformBootManager.c                     |  11 +-
  .../PlatformBootManager.h                     |  19 ++
  .../PlatformBootManagerLib.inf                |   5 +
- 4 files changed, 276 insertions(+), 2 deletions(-)
+ 4 files changed, 293 insertions(+), 2 deletions(-)
  create mode 100644 UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c
 new file mode 100644
-index 0000000000..b34196b978
+index 00000000..f8952e0d
 --- /dev/null
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,260 @@
 +/** @file
 +  Show the problems found before boot as Dell-style alerts on the screen and the serial console,
 +  without stopping the boot: the ones coreboot reports in the boot_alerts setup value, and disks
@@ -81,7 +81,9 @@ index 0000000000..b34196b978
 +  IN EFI_STATUS_CODE_DATA   *Data
 +  )
 +{
-+  if (Value == (EFI_IO_BUS_ATA_ATAPI | EFI_IOB_ATA_BUS_SMART_OVERTHRESHOLD)) {
++  if (((CodeType & EFI_STATUS_CODE_TYPE_MASK) == EFI_PROGRESS_CODE) &&
++      (Value == (EFI_IO_BUS_ATA_ATAPI | EFI_IOB_ATA_BUS_SMART_OVERTHRESHOLD)))
++  {
 +    mSmartFailure = TRUE;
 +  }
 +
@@ -97,7 +99,9 @@ index 0000000000..b34196b978
 +  )
 +{
 +  if (!EFI_ERROR (gBS->LocateProtocol (&gEfiRscHandlerProtocolGuid, NULL, (VOID **)&mRscHandler))) {
-+    mRscHandler->Register (BootAlertsStatusCode, TPL_HIGH_LEVEL);
++    if (EFI_ERROR (mRscHandler->Register (BootAlertsStatusCode, TPL_HIGH_LEVEL))) {
++      mRscHandler = NULL;
++    }
 +  } else {
 +    mRscHandler = NULL;
 +  }
@@ -229,13 +233,26 @@ index 0000000000..b34196b978
 +  UINT32   BeepCodes;
 +  BOOLEAN  Smart;
 +  EFI_TPL  OldTpl;
++  VOID     *DefaultValue;
++  UINTN    DefaultSize;
 +
 +  if (mRscHandler != NULL) {
 +    mRscHandler->Unregister (BootAlertsStatusCode);
++    mRscHandler = NULL;
 +  }
 +
-+  Alerts = CfrOptionGetUint32 ("boot_alerts", 0);
-+  Smart  = mSmartFailure || NvmeSmartFailure ();
++  //
++  // Read live alerts strictly from coreboot's CFR HOB, never from OS-writable NVRAM.
++  //
++  Alerts      = 0;
++  DefaultSize = 0;
++  if (!EFI_ERROR (CfrOptionGetDefaultValue (NULL, "boot_alerts", &DefaultValue, &DefaultSize)) &&
++      (DefaultSize >= 1) && (DefaultSize <= sizeof (Alerts)))
++  {
++    CopyMem (&Alerts, DefaultValue, DefaultSize);
++  }
++
++  Smart = mSmartFailure || NvmeSmartFailure ();
 +
 +  if (Alerts & BOOT_ALERT_INTRUSION) {
 +    Print (L"Alert! Cover was previously removed.\n");
@@ -261,7 +278,7 @@ index 0000000000..b34196b978
 +  }
 +
 +  BeepCodes = 0;
-+  if (CfrOptionGetUint32 ("speaker", 1) != 0) {
++  if ((CfrOptionGetUint32 ("audio", 1) != 0) && (CfrOptionGetUint32 ("speaker", 1) != 0)) {
 +    BeepCodes = CfrOptionGetUint32 ("beep_codes", 0);
 +  }
 +
@@ -279,10 +296,10 @@ index 0000000000..b34196b978
 +  return (Alerts != 0) || Smart;
 +}
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index d57a649287..749c23dbee 100644
+index cfee0031..07b9a73e 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -528,6 +528,8 @@ PlatformBootManagerBeforeConsole (
+@@ -534,6 +534,8 @@ PlatformBootManagerBeforeConsole (
    BOOLEAN                       ConsoleInitialized;
    EFI_HANDLE                    Handle;
  
@@ -291,7 +308,7 @@ index d57a649287..749c23dbee 100644
    Handle = NULL;
    Status = gBS->InstallMultipleProtocolInterfaces (
                    &Handle,
-@@ -652,6 +654,7 @@ PlatformBootManagerAfterConsole (
+@@ -658,6 +660,7 @@ PlatformBootManagerAfterConsole (
    EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Black;
    EFI_GRAPHICS_OUTPUT_BLT_PIXEL  White;
    EFI_STATUS                     Status;
@@ -299,7 +316,7 @@ index d57a649287..749c23dbee 100644
  
    Black.Blue = Black.Green = Black.Red = Black.Reserved = 0;
    White.Blue = White.Green = White.Red = White.Reserved = 0xFF;
-@@ -733,6 +736,8 @@ PlatformBootManagerAfterConsole (
+@@ -739,6 +742,8 @@ PlatformBootManagerAfterConsole (
        );
    }
  
@@ -308,7 +325,7 @@ index d57a649287..749c23dbee 100644
    //
    // No boot wait when timeout is zero, so skip setup/boot-menu hints.
    //
-@@ -752,7 +757,8 @@ PlatformBootManagerAfterConsole (
+@@ -758,7 +763,8 @@ PlatformBootManagerAfterConsole (
        BootLogoUpdateProgress (
          White,
          Black,
@@ -318,7 +335,7 @@ index d57a649287..749c23dbee 100644
          White,
          0,
          0
-@@ -770,7 +776,8 @@ PlatformBootManagerAfterConsole (
+@@ -776,7 +782,8 @@ PlatformBootManagerAfterConsole (
        BootLogoUpdateProgress (
          White,
          Black,
@@ -329,7 +346,7 @@ index d57a649287..749c23dbee 100644
          0,
          0
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h
-index 27ab3a2738..d2033be47c 100644
+index 27ab3a27..d2033be4 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h
 @@ -153,3 +153,22 @@ PlatformBootManagerShowProgress (
@@ -356,7 +373,7 @@ index 27ab3a2738..d2033be47c 100644
 +  VOID
 +  );
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
-index 8d87616ee7..91a03592c7 100644
+index 8d87616e..91a03592 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
 @@ -27,6 +27,7 @@

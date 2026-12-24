@@ -20,10 +20,10 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 749c23dbee..034cef0b8e 100644
+index 07b9a73e..04c77bf6 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -818,5 +818,16 @@ PlatformBootManagerUnableToBoot (
+@@ -824,5 +824,16 @@ PlatformBootManagerUnableToBoot (
    VOID
    )
  {

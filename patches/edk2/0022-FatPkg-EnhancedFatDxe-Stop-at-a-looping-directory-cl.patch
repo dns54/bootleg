@@ -16,26 +16,32 @@ one as corrupt, like the free and reserved cases.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- FatPkg/EnhancedFatDxe/FileSpace.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ FatPkg/EnhancedFatDxe/FileSpace.c | 27 +++++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
 
 diff --git a/FatPkg/EnhancedFatDxe/FileSpace.c b/FatPkg/EnhancedFatDxe/FileSpace.c
-index 909d4980d2..acd5360bce 100644
+index 909d4980..5e62e101 100644
 --- a/FatPkg/EnhancedFatDxe/FileSpace.c
 +++ b/FatPkg/EnhancedFatDxe/FileSpace.c
-@@ -657,6 +657,7 @@ FatPhysicalDirSize (
+@@ -656,7 +656,10 @@ FatPhysicalDirSize (
+   IN UINTN       Cluster
    )
  {
-   UINTN  Size;
-+  UINTN  Remaining;
+-  UINTN  Size;
++  UINTN    Size;
++  UINTN    Remaining;
++  UINTN    SlowCluster;
++  BOOLEAN  AdvanceSlow;
  
    ASSERT_VOLUME_LOCKED (Volume);
    //
-@@ -664,12 +665,16 @@ FatPhysicalDirSize (
+@@ -664,12 +667,20 @@ FatPhysicalDirSize (
    //
    Size = 0;
    //
 +  // A chain can't be longer than the volume's cluster count; a longer one loops.
++  // Also track a tortoise pointer so short cycles terminate immediately rather than
++  // walking up to Volume->MaxCluster entries on large FAT32 volumes.
 +  //
 +  Remaining = Volume->MaxCluster;
 +  //
@@ -43,9 +49,30 @@ index 909d4980d2..acd5360bce 100644
    // cluster.  In the case of "." or ".." we don't need the size anyway.
    //
    if (Cluster != 0) {
++    SlowCluster = Cluster;
++    AdvanceSlow = FALSE;
      while (!FAT_END_OF_FAT_CHAIN (Cluster)) {
 -      if ((Cluster == FAT_CLUSTER_FREE) || (Cluster >= FAT_CLUSTER_SPECIAL)) {
 +      if ((Cluster == FAT_CLUSTER_FREE) || (Cluster >= FAT_CLUSTER_SPECIAL) || (Remaining-- == 0)) {
          DEBUG (
            (DEBUG_INIT | DEBUG_ERROR,
             "FATDirSize: cluster chain corrupt\n")
+@@ -679,6 +690,18 @@ FatPhysicalDirSize (
+ 
+       Size   += Volume->ClusterSize;
+       Cluster = FatGetFatEntry (Volume, Cluster);
++      if (AdvanceSlow) {
++        SlowCluster = FatGetFatEntry (Volume, SlowCluster);
++      }
++
++      AdvanceSlow = !AdvanceSlow;
++      if (!FAT_END_OF_FAT_CHAIN (Cluster) && (Cluster == SlowCluster)) {
++        DEBUG (
++          (DEBUG_INIT | DEBUG_ERROR,
++           "FATDirSize: cluster chain loops\n")
++          );
++        return 0;
++      }
+     }
+   }
+ 

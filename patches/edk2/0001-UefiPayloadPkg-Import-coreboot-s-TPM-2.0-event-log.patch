@@ -21,16 +21,16 @@ it handles TPM 2.0 logs only.
 Link: https://github.com/Dasharo/edk2/commit/27b3afc03924cc029d175269025a3af2921dee9c
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- UefiPayloadPkg/Include/Library/BlParseLib.h   | 17 ++++
- .../Library/CbParseLib/CbParseLib.c           | 21 +++++
- .../Library/SblParseLib/SblParseLib.c         | 20 +++++
- .../UefiPayloadEntry/UefiPayloadEntry.c       | 81 +++++++++++++++++++
- .../UefiPayloadEntry/UefiPayloadEntry.h       |  2 +
- .../UefiPayloadEntry/UefiPayloadEntry.inf     |  2 +
- 6 files changed, 143 insertions(+)
+ UefiPayloadPkg/Include/Library/BlParseLib.h   |  17 +++
+ .../Library/CbParseLib/CbParseLib.c           |  21 +++
+ .../Library/SblParseLib/SblParseLib.c         |  20 +++
+ .../UefiPayloadEntry/UefiPayloadEntry.c       | 142 ++++++++++++++++++
+ .../UefiPayloadEntry/UefiPayloadEntry.h       |   2 +
+ .../UefiPayloadEntry/UefiPayloadEntry.inf     |   2 +
+ 6 files changed, 204 insertions(+)
 
 diff --git a/UefiPayloadPkg/Include/Library/BlParseLib.h b/UefiPayloadPkg/Include/Library/BlParseLib.h
-index 7313b55f0e..d7954c5ece 100644
+index 7313b55f..d7954c5e 100644
 --- a/UefiPayloadPkg/Include/Library/BlParseLib.h
 +++ b/UefiPayloadPkg/Include/Library/BlParseLib.h
 @@ -215,3 +215,20 @@ EFIAPI
@@ -55,7 +55,7 @@ index 7313b55f0e..d7954c5ece 100644
 +  OUT UINT32  *Size
 +  );
 diff --git a/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c b/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c
-index 78573251bb..9df0a3deae 100644
+index 78573251..9df0a3de 100644
 --- a/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c
 +++ b/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c
 @@ -1116,3 +1116,24 @@ ParseBootMediaInfo (
@@ -84,7 +84,7 @@ index 78573251bb..9df0a3deae 100644
 +  return ParseCbMemTable (SIGNATURE_32 ('2', 'M', 'P', 'T'), Log, Size);
 +}
 diff --git a/UefiPayloadPkg/Library/SblParseLib/SblParseLib.c b/UefiPayloadPkg/Library/SblParseLib/SblParseLib.c
-index 3d34b646ef..c901a75568 100644
+index 3d34b646..c901a755 100644
 --- a/UefiPayloadPkg/Library/SblParseLib/SblParseLib.c
 +++ b/UefiPayloadPkg/Library/SblParseLib/SblParseLib.c
 @@ -379,3 +379,23 @@ ParseBootMediaInfo (
@@ -112,21 +112,49 @@ index 3d34b646ef..c901a75568 100644
 +  return RETURN_NOT_FOUND;
 +}
 diff --git a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
-index 55c23671c9..4cdab037c1 100644
+index 55c23671..1b5abead 100644
 --- a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
 +++ b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
-@@ -334,6 +334,80 @@ MemInfoCallback (
+@@ -334,6 +334,141 @@ MemInfoCallback (
    return RETURN_SUCCESS;
  }
  
 +// PCRIndex, EventType and the digest count come before the digests.
 +#define TCG_PCR_EVENT2_DIGESTS_OFFSET  (sizeof (UINT32) * 3)
++// EFI_HOB_GENERIC_HEADER.HobLength is a UINT16, aligned to 8 bytes.
++#define TCG_EVENT2_MAX_HOB_DATA_SIZE   (0xFFF8 - sizeof (EFI_HOB_GUID_TYPE))
++
++/**
++  Look up a hash algorithm's digest size in the Spec ID Event algorithm table.
++
++  @param  AlgorithmSizes      The Spec ID Event algorithm size table.
++  @param  NumberOfAlgorithms  Number of entries in AlgorithmSizes.
++  @param  AlgId               Hash algorithm ID.
++
++  @return Digest size in bytes, or 0 if not listed.
++**/
++STATIC
++UINT16
++FindSpecIdDigestSize (
++  IN CONST TCG_EfiSpecIdEventAlgorithmSize  *AlgorithmSizes,
++  IN UINT32                                 NumberOfAlgorithms,
++  IN TPMI_ALG_HASH                          AlgId
++  )
++{
++  UINT32  Index;
++
++  for (Index = 0; Index < NumberOfAlgorithms; Index++) {
++    if (ReadUnaligned16 (&AlgorithmSizes[Index].algorithmId) == AlgId) {
++      return ReadUnaligned16 (&AlgorithmSizes[Index].digestSize);
++    }
++  }
++
++  return 0;
++}
 +
 +/**
 +  Turn the bootloader's TPM 2.0 event log into event HOBs, which Tcg2Dxe copies
 +  into the EFI event log as it would events from a PEI phase.
-+
-+  Every event carries one digest per algorithm of the log's Spec ID Event.
 +
 +  @param  Log     The event log.
 +  @param  Size    Size of the event log area.
@@ -143,10 +171,16 @@ index 55c23671c9..4cdab037c1 100644
 +  CONST TCG_EfiSpecIdEventAlgorithmSize  *AlgorithmSizes;
 +  CONST UINT8                            *Entry;
 +  UINT32                                 NumberOfAlgorithms;
-+  UINTN                                  DigestsSize;
++  UINT32                                 DigestCount;
++  UINT32                                 EventDataSize;
++  UINT16                                 AlgId;
++  UINT16                                 DigestSize;
++  UINTN                                  DigestOffset;
++  UINTN                                  HeaderSize;
 +  UINTN                                  EntrySize;
 +  UINTN                                  Offset;
-+  UINTN                                  Index;
++  UINTN                                  Remaining;
++  UINT32                                 Index;
 +
 +  SpecIdHeader = Log;
 +  SpecId       = (CONST TCG_EfiSpecIDEventStruct *)(SpecIdHeader + 1);
@@ -167,28 +201,55 @@ index 55c23671c9..4cdab037c1 100644
 +    return;
 +  }
 +
-+  DigestsSize = 0;
-+  for (Index = 0; Index < NumberOfAlgorithms; Index++) {
-+    DigestsSize += sizeof (TPMI_ALG_HASH) + AlgorithmSizes[Index].digestSize;
-+  }
-+
 +  // Tcg2Dxe writes its own Spec ID Event, listing the active PCR banks.
 +  Offset = sizeof (*SpecIdHeader) + SpecIdHeader->EventSize;
-+  while (Offset + TCG_PCR_EVENT2_DIGESTS_OFFSET + DigestsSize + sizeof (UINT32) <= Size) {
-+    Entry = (CONST UINT8 *)Log + Offset;
++  while (Size - Offset >= TCG_PCR_EVENT2_DIGESTS_OFFSET) {
++    Entry     = (CONST UINT8 *)Log + Offset;
++    Remaining = Size - Offset;
 +    // Unused space after the last event is zeroed.
 +    if (IsZeroBuffer (Entry, TCG_PCR_EVENT2_DIGESTS_OFFSET)) {
 +      break;
 +    }
 +
-+    EntrySize = TCG_PCR_EVENT2_DIGESTS_OFFSET + DigestsSize + sizeof (UINT32) +
-+                ReadUnaligned32 ((CONST UINT32 *)(Entry + TCG_PCR_EVENT2_DIGESTS_OFFSET + DigestsSize));
-+    if (EntrySize > Size - Offset) {
++    DigestCount  = ReadUnaligned32 ((CONST UINT32 *)(Entry + sizeof (UINT32) * 2));
++    DigestOffset = TCG_PCR_EVENT2_DIGESTS_OFFSET;
++    for (Index = 0; Index < DigestCount; Index++) {
++      if (Remaining - DigestOffset < sizeof (TPMI_ALG_HASH)) {
++        break;
++      }
++
++      AlgId      = ReadUnaligned16 ((CONST UINT16 *)(Entry + DigestOffset));
++      DigestSize = FindSpecIdDigestSize (AlgorithmSizes, NumberOfAlgorithms, AlgId);
++      if ((DigestSize == 0) || (Remaining - DigestOffset - sizeof (TPMI_ALG_HASH) < DigestSize)) {
++        break;
++      }
++
++      DigestOffset += sizeof (TPMI_ALG_HASH) + DigestSize;
++    }
++
++    if ((Index != DigestCount) || (Remaining - DigestOffset < sizeof (UINT32))) {
++      DEBUG ((DEBUG_WARN, "%a: malformed event digests at offset 0x%x\n", __func__, Offset));
++      break;
++    }
++
++    EventDataSize = ReadUnaligned32 ((CONST UINT32 *)(Entry + DigestOffset));
++    HeaderSize    = DigestOffset + sizeof (UINT32);
++    if (EventDataSize > Remaining - HeaderSize) {
 +      DEBUG ((DEBUG_WARN, "%a: truncated event at offset 0x%x\n", __func__, Offset));
 +      break;
 +    }
 +
-+    BuildGuidDataHob (&gTcgEvent2EntryHobGuid, (VOID *)Entry, EntrySize);
++    EntrySize = HeaderSize + EventDataSize;
++    if (EntrySize > TCG_EVENT2_MAX_HOB_DATA_SIZE) {
++      DEBUG ((DEBUG_WARN, "%a: event too large for HOB at offset 0x%x (0x%x)\n", __func__, Offset, EntrySize));
++      break;
++    }
++
++    if (BuildGuidDataHob (&gTcgEvent2EntryHobGuid, (VOID *)Entry, EntrySize) == NULL) {
++      DEBUG ((DEBUG_WARN, "%a: failed to create event HOB at offset 0x%x\n", __func__, Offset));
++      break;
++    }
++
 +    Offset += EntrySize;
 +  }
 +}
@@ -196,7 +257,7 @@ index 55c23671c9..4cdab037c1 100644
  /**
    It will build HOBs based on information from bootloaders.
  
-@@ -355,6 +429,8 @@ BuildHobFromBl (
+@@ -355,6 +490,8 @@ BuildHobFromBl (
    TCG_PHYSICAL_PRESENCE_INFO        *NewPhysicalPresenceInfo;
    BOOT_MEDIA_INFO                   BootMediaInfo;
    BOOT_MEDIA_INFO                   *NewBootMediaInfo;
@@ -205,7 +266,7 @@ index 55c23671c9..4cdab037c1 100644
    EFI_PEI_GRAPHICS_INFO_HOB         GfxInfo;
    EFI_PEI_GRAPHICS_INFO_HOB         *NewGfxInfo;
    EFI_PEI_GRAPHICS_DEVICE_INFO_HOB  GfxDeviceInfo;
-@@ -446,6 +522,11 @@ BuildHobFromBl (
+@@ -446,6 +583,11 @@ BuildHobFromBl (
      DEBUG ((DEBUG_INFO, "Created boot media info hob\n"));
    }
  
@@ -218,7 +279,7 @@ index 55c23671c9..4cdab037c1 100644
    // Create SmBios table Hob
    //
 diff --git a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.h b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.h
-index 0d60920142..ad97ac72a5 100644
+index 0d609201..ad97ac72 100644
 --- a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.h
 +++ b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.h
 @@ -40,6 +40,8 @@
@@ -231,7 +292,7 @@ index 0d60920142..ad97ac72a5 100644
  #define LEGACY_8259_MASK_REGISTER_MASTER  0x21
  #define LEGACY_8259_MASK_REGISTER_SLAVE   0xA1
 diff --git a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.inf b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.inf
-index b4f5768f21..618ab06f0f 100644
+index b4f5768f..618ab06f 100644
 --- a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.inf
 +++ b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.inf
 @@ -45,6 +45,7 @@

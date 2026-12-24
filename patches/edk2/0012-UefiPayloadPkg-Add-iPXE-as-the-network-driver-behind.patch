@@ -40,16 +40,16 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  .../Include/Library/CfrHelpersLib.h           |  16 +++
  .../Library/CfrHelpersLib/CfrHelpersLib.c     |  47 ++++++++
  .../Library/CfrHelpersLib/CfrHelpersLib.inf   |   3 +
- .../PlatformBootManager.c                     | 102 ++++++++++++++++++
+ .../PlatformBootManager.c                     | 108 ++++++++++++++++++
  .../PlatformBootManager.h                     |   2 +
  .../PlatformBootManagerLib.inf                |   3 +
  UefiPayloadPkg/UefiPayloadPkg.dec             |   4 +
  UefiPayloadPkg/UefiPayloadPkg.dsc             |  13 +++
- UefiPayloadPkg/UefiPayloadPkg.fdf             |   6 ++
- 9 files changed, 196 insertions(+)
+ UefiPayloadPkg/UefiPayloadPkg.fdf             |   6 +
+ 9 files changed, 202 insertions(+)
 
 diff --git a/UefiPayloadPkg/Include/Library/CfrHelpersLib.h b/UefiPayloadPkg/Include/Library/CfrHelpersLib.h
-index e05268e3f2..a5d3112195 100644
+index e05268e3..a5d31121 100644
 --- a/UefiPayloadPkg/Include/Library/CfrHelpersLib.h
 +++ b/UefiPayloadPkg/Include/Library/CfrHelpersLib.h
 @@ -50,4 +50,20 @@ CfrOptionGetDefaultValue (
@@ -74,7 +74,7 @@ index e05268e3f2..a5d3112195 100644
 +
  #endif
 diff --git a/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.c b/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.c
-index f8f4271808..8a937b3410 100644
+index f8f42718..8a937b34 100644
 --- a/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.c
 +++ b/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.c
 @@ -8,13 +8,19 @@
@@ -143,7 +143,7 @@ index f8f4271808..8a937b3410 100644
 +  return Default;
 +}
 diff --git a/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.inf b/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.inf
-index dce88b4cf0..8d580edb66 100644
+index dce88b4c..8d580edb 100644
 --- a/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.inf
 +++ b/UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.inf
 @@ -23,8 +23,11 @@
@@ -159,10 +159,10 @@ index dce88b4cf0..8d580edb66 100644
    gEfiCfrSetupMenuFormGuid
 +  gEficorebootNvDataGuid
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 7a9d7f0794..e125480f9b 100644
+index 7a9d7f07..db7eabc9 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -413,6 +413,83 @@ PlatformRegisterBootManagerEntryNotifyCallback (
+@@ -413,6 +413,89 @@ PlatformRegisterBootManagerEntryNotifyCallback (
    }
  }
  
@@ -206,7 +206,13 @@ index 7a9d7f0794..e125480f9b 100644
 +  for (Index = 0; Index < BootOptionsCount; Index++) {
 +    IsNetwork = FALSE;
 +    for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
-+      if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) && (DevicePathSubType (Node) == MSG_MAC_ADDR_DP)) {
++      if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) &&
++          ((DevicePathSubType (Node) == MSG_MAC_ADDR_DP) ||
++           (DevicePathSubType (Node) == MSG_WIFI_DP) ||
++           (DevicePathSubType (Node) == MSG_IPv4_DP) ||
++           (DevicePathSubType (Node) == MSG_IPv6_DP) ||
++           (DevicePathSubType (Node) == MSG_URI_DP)))
++      {
 +        IsNetwork = TRUE;
 +      }
 +    }
@@ -246,7 +252,7 @@ index 7a9d7f0794..e125480f9b 100644
  /**
    Do the platform specific action before the console is connected.
  
-@@ -433,6 +510,31 @@ PlatformBootManagerBeforeConsole (
+@@ -433,6 +516,31 @@ PlatformBootManagerBeforeConsole (
    EFI_INPUT_KEY                 Down;
    EFI_BOOT_MANAGER_LOAD_OPTION  BootOption;
    BOOLEAN                       ConsoleInitialized;
@@ -279,7 +285,7 @@ index 7a9d7f0794..e125480f9b 100644
    //
    // Register ENTER as CONTINUE key
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h
-index fd77d52396..27ab3a2738 100644
+index fd77d523..27ab3a27 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h
 @@ -30,6 +30,8 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -292,7 +298,7 @@ index fd77d52396..27ab3a2738 100644
  
  typedef struct {
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
-index bac54904c1..8d87616ee7 100644
+index bac54904..8d87616e 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
 @@ -55,6 +55,7 @@
@@ -313,7 +319,7 @@ index bac54904c1..8d87616ee7 100644
  [Pcd]
    gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dec b/UefiPayloadPkg/UefiPayloadPkg.dec
-index cd86780366..c48c0d3270 100644
+index cd867803..c48c0d32 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dec
 +++ b/UefiPayloadPkg/UefiPayloadPkg.dec
 @@ -99,6 +99,10 @@
@@ -328,10 +334,10 @@ index cd86780366..c48c0d3270 100644
  ################################################################################
  #
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dsc b/UefiPayloadPkg/UefiPayloadPkg.dsc
-index c89411c14b..95ff1bea73 100644
+index 9ea809f4..48036ac7 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dsc
 +++ b/UefiPayloadPkg/UefiPayloadPkg.dsc
-@@ -206,6 +206,7 @@
+@@ -208,6 +208,7 @@
    DEFINE NETWORK_ENABLE                 = FALSE
    DEFINE NETWORK_SNP_ENABLE             = FALSE
    DEFINE NETWORK_IPXE                   = FALSE
@@ -339,7 +345,7 @@ index c89411c14b..95ff1bea73 100644
  
  !if $(NETWORK_PXE_BOOT) == TRUE
    DEFINE NETWORK_ENABLE                 = TRUE
-@@ -219,6 +220,18 @@
+@@ -221,6 +222,18 @@
    DEFINE NETWORK_DRIVER_ENABLE          = TRUE
  !endif
  
@@ -359,7 +365,7 @@ index c89411c14b..95ff1bea73 100644
  
    # Security options:
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.fdf b/UefiPayloadPkg/UefiPayloadPkg.fdf
-index b9653a8162..938253abe8 100644
+index b9653a81..938253ab 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.fdf
 +++ b/UefiPayloadPkg/UefiPayloadPkg.fdf
 @@ -503,6 +503,12 @@ INF MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf

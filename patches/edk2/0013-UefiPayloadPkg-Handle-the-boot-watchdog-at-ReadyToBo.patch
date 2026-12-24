@@ -21,20 +21,20 @@ nothing if the timer isn't running.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../TcoWatchdogDxe/TcoWatchdogDxe.c           | 182 ++++++++++++++++++
- .../TcoWatchdogDxe/TcoWatchdogDxe.inf         |  43 +++++
+ .../TcoWatchdogDxe/TcoWatchdogDxe.c           | 326 ++++++++++++++++++
+ .../TcoWatchdogDxe/TcoWatchdogDxe.inf         |  47 +++
  UefiPayloadPkg/UefiPayloadPkg.dsc             |   1 +
  UefiPayloadPkg/UefiPayloadPkg.fdf             |   1 +
- 4 files changed, 227 insertions(+)
+ 4 files changed, 375 insertions(+)
  create mode 100644 UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
  create mode 100644 UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
 
 diff --git a/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
 new file mode 100644
-index 0000000000..0a64211ad5
+index 00000000..342f0de2
 --- /dev/null
 +++ b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,326 @@
 +/** @file
 +  Handle the boot watchdog that coreboot arms in the Intel PCH TCO timer.
 +
@@ -48,6 +48,7 @@ index 0000000000..0a64211ad5
 +#include <PiDxe.h>
 +#include <IndustryStandard/Pci.h>
 +#include <Protocol/LoadedImage.h>
++#include <Protocol/ReportStatusCodeHandler.h>
 +#include <Library/BaseMemoryLib.h>
 +#include <Library/CfrHelpersLib.h>
 +#include <Library/DebugLib.h>
@@ -77,8 +78,11 @@ index 0000000000..0a64211ad5
 +  0x462CAA21, 0x7614, 0x4503, { 0x83, 0x6E, 0x8A, 0xB6, 0xF4, 0x66, 0x23, 0x31 }
 +};
 +
-+STATIC UINT16  mTcoBase;
-+STATIC VOID    *mImageRegistration;
++STATIC UINT16                    mTcoBase;
++STATIC BOOLEAN                   mInMenu;
++STATIC VOID                      *mImageRegistration;
++STATIC VOID                      *mRscRegistration;
++STATIC EFI_RSC_HANDLER_PROTOCOL  *mRscHandler;
 +
 +/**
 +  Halt the TCO timer.
@@ -120,6 +124,76 @@ index 0000000000..0a64211ad5
 +  IoWrite16 (mTcoBase + TCO_RLD, 1);
 +  IoAnd16 (mTcoBase + TCO1_CNT, (UINT16) ~TCO1_TMR_HLT);
 +  DEBUG ((DEBUG_INFO, "TcoWatchdog: running for the OS\n"));
++}
++
++/**
++  Re-halt the timer when a boot attempt started from Setup or the Boot Manager Menu fails
++  and returns control to the menu (which is already loaded, so OnImageLoaded won't fire again).
++**/
++STATIC
++EFI_STATUS
++EFIAPI
++OnBootFailureStatusCode (
++  IN EFI_STATUS_CODE_TYPE   CodeType,
++  IN EFI_STATUS_CODE_VALUE  Value,
++  IN UINT32                 Instance,
++  IN EFI_GUID               *CallerId,
++  IN EFI_STATUS_CODE_DATA   *Data
++  )
++{
++  if (mInMenu &&
++      ((CodeType & EFI_STATUS_CODE_TYPE_MASK) == EFI_ERROR_CODE) &&
++      ((Value == (EFI_SOFTWARE_DXE_BS_DRIVER | EFI_SW_DXE_BS_EC_BOOT_OPTION_LOAD_ERROR)) ||
++       (Value == (EFI_SOFTWARE_DXE_BS_DRIVER | EFI_SW_DXE_BS_EC_BOOT_OPTION_FAILED))))
++  {
++    HaltWatchdog ();
++  }
++
++  return EFI_SUCCESS;
++}
++
++/**
++  Attach to EFI_RSC_HANDLER_PROTOCOL once available.
++**/
++STATIC
++VOID
++EFIAPI
++OnRscHandlerAvailable (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  EFI_RSC_HANDLER_PROTOCOL  *RscHandler;
++
++  if (mRscHandler != NULL) {
++    return;
++  }
++
++  if (EFI_ERROR (gBS->LocateProtocol (&gEfiRscHandlerProtocolGuid, NULL, (VOID **)&RscHandler))) {
++    return;
++  }
++
++  if (!EFI_ERROR (RscHandler->Register (OnBootFailureStatusCode, TPL_CALLBACK))) {
++    mRscHandler = RscHandler;
++  }
++}
++
++/**
++  Unregister our status-code callback before boot services end so runtime status codes
++  never invoke this DXE driver after its memory is reclaimed.
++**/
++STATIC
++VOID
++EFIAPI
++OnExitBootServices (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  if (mRscHandler != NULL) {
++    mRscHandler->Unregister (OnBootFailureStatusCode);
++    mRscHandler = NULL;
++  }
 +}
 +
 +/**
@@ -169,6 +243,7 @@ index 0000000000..0a64211ad5
 +    if ((File != NULL) &&
 +        (CompareGuid (File, &mUiAppFile) || CompareGuid (File, PcdGetPtr (PcdBootManagerMenuFile))))
 +    {
++      mInMenu = TRUE;
 +      HaltWatchdog ();
 +    }
 +  }
@@ -190,9 +265,15 @@ index 0000000000..0a64211ad5
 +  IN EFI_SYSTEM_TABLE  *SystemTable
 +  )
 +{
-+  EFI_EVENT  Event;
++  EFI_STATUS  Status;
++  EFI_EVENT   ImageEvent;
++  EFI_EVENT   RscEvent;
++  EFI_EVENT   ExitBsEvent;
++  EFI_EVENT   ReadyToBootEvent;
 +
 +  if ((PciRead16 (SMBUS_PCI + PCI_VENDOR_ID_OFFSET) != 0x8086) ||
++      (PciRead8 (SMBUS_PCI + PCI_CLASSCODE_OFFSET + 2) != PCI_CLASS_SERIAL) ||
++      (PciRead8 (SMBUS_PCI + PCI_CLASSCODE_OFFSET + 1) != PCI_CLASS_SERIAL_SMB) ||
 +      ((PciRead32 (SMBUS_PCI + SMBUS_TCOCTL) & TCO_BASE_EN) == 0))
 +  {
 +    return EFI_UNSUPPORTED;
@@ -208,21 +289,84 @@ index 0000000000..0a64211ad5
 +    return EFI_SUCCESS;
 +  }
 +
-+  EfiCreateProtocolNotifyEvent (
-+    &gEfiLoadedImageProtocolGuid,
-+    TPL_CALLBACK,
-+    OnImageLoaded,
-+    NULL,
-+    &mImageRegistration
-+    );
-+  return EfiCreateEventReadyToBootEx (TPL_CALLBACK, OnReadyToBoot, NULL, &Event);
++  ImageEvent       = NULL;
++  RscEvent         = NULL;
++  ExitBsEvent      = NULL;
++  ReadyToBootEvent = NULL;
++
++  ImageEvent = EfiCreateProtocolNotifyEvent (
++                 &gEfiLoadedImageProtocolGuid,
++                 TPL_CALLBACK,
++                 OnImageLoaded,
++                 NULL,
++                 &mImageRegistration
++                 );
++  if (ImageEvent == NULL) {
++    Status = EFI_OUT_OF_RESOURCES;
++    goto ErrorExit;
++  }
++
++  Status = gBS->CreateEventEx (
++                  EVT_NOTIFY_SIGNAL,
++                  TPL_CALLBACK,
++                  OnExitBootServices,
++                  NULL,
++                  &gEfiEventExitBootServicesGuid,
++                  &ExitBsEvent
++                  );
++  if (EFI_ERROR (Status)) {
++    goto ErrorExit;
++  }
++
++  RscEvent = EfiCreateProtocolNotifyEvent (
++               &gEfiRscHandlerProtocolGuid,
++               TPL_CALLBACK,
++               OnRscHandlerAvailable,
++               NULL,
++               &mRscRegistration
++               );
++  if (RscEvent == NULL) {
++    Status = EFI_OUT_OF_RESOURCES;
++    goto ErrorExit;
++  }
++
++  Status = EfiCreateEventReadyToBootEx (TPL_CALLBACK, OnReadyToBoot, NULL, &ReadyToBootEvent);
++  if (EFI_ERROR (Status)) {
++    goto ErrorExit;
++  }
++
++  return EFI_SUCCESS;
++
++ErrorExit:
++  if (ReadyToBootEvent != NULL) {
++    gBS->CloseEvent (ReadyToBootEvent);
++  }
++
++  if (RscEvent != NULL) {
++    gBS->CloseEvent (RscEvent);
++  }
++
++  if (mRscHandler != NULL) {
++    mRscHandler->Unregister (OnBootFailureStatusCode);
++    mRscHandler = NULL;
++  }
++
++  if (ExitBsEvent != NULL) {
++    gBS->CloseEvent (ExitBsEvent);
++  }
++
++  if (ImageEvent != NULL) {
++    gBS->CloseEvent (ImageEvent);
++  }
++
++  return Status;
 +}
 diff --git a/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
 new file mode 100644
-index 0000000000..6a18859586
+index 00000000..2751cb48
 --- /dev/null
 +++ b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,47 @@
 +## @file
 +#  Handle the boot watchdog that coreboot arms in the Intel PCH TCO timer.
 +#
@@ -258,8 +402,12 @@ index 0000000000..6a18859586
 +  UefiDriverEntryPoint
 +  UefiLib
 +
++[Guids]
++  gEfiEventExitBootServicesGuid
++
 +[Protocols]
 +  gEfiLoadedImageProtocolGuid
++  gEfiRscHandlerProtocolGuid
 +
 +[Pcd]
 +  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile
@@ -267,10 +415,10 @@ index 0000000000..6a18859586
 +[Depex]
 +  TRUE
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dsc b/UefiPayloadPkg/UefiPayloadPkg.dsc
-index 95ff1bea73..99935682df 100644
+index 48036ac7..2ccfbc0b 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dsc
 +++ b/UefiPayloadPkg/UefiPayloadPkg.dsc
-@@ -1331,6 +1331,7 @@
+@@ -1337,6 +1337,7 @@
    MdeModulePkg/Universal/EbcDxe/EbcDxe.inf
  
    UefiPayloadPkg/BlSupportDxe/BlSupportDxe.inf
@@ -279,7 +427,7 @@ index 95ff1bea73..99935682df 100644
  
    #
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.fdf b/UefiPayloadPkg/UefiPayloadPkg.fdf
-index 938253abe8..75dd049bb4 100644
+index 938253ab..75dd049b 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.fdf
 +++ b/UefiPayloadPkg/UefiPayloadPkg.fdf
 @@ -350,6 +350,7 @@ INF MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf

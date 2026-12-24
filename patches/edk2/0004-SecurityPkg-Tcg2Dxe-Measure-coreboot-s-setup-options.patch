@@ -29,10 +29,10 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  2 files changed, 159 insertions(+)
 
 diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
-index 9c9812b4d1..d6203053c6 100644
+index 70e23f6f..594c46f2 100644
 --- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 +++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
-@@ -2301,6 +2301,156 @@ ReadAndMeasureSecureVariable (
+@@ -2408,6 +2408,156 @@ ReadAndMeasureSecureVariable (
             );
  }
  
@@ -189,7 +189,7 @@ index 9c9812b4d1..d6203053c6 100644
  /**
    Measure and log all EFI boot variables, and extend the measurement result into a specific PCR.
  
-@@ -2562,6 +2712,11 @@ OnReadyToBoot (
+@@ -2669,6 +2819,11 @@ OnReadyToBoot (
        DEBUG ((DEBUG_ERROR, "Boot Variables not Measured. Error!\n"));
      }
  
@@ -202,7 +202,7 @@ index 9c9812b4d1..d6203053c6 100644
      // 1. This is the first boot attempt.
      //
 diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf
-index cd984dea2c..64727cb80a 100644
+index cd984dea..64727cb8 100644
 --- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf
 +++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf
 @@ -45,6 +45,7 @@
