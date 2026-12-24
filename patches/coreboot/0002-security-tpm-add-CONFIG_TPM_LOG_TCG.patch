@@ -16,14 +16,14 @@ Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/ea92b54d013eb5b3fc82938e4b899bf0ee3e63c0
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/Kconfig               |  7 ++-
+ src/security/tpm/Kconfig               |  8 +++-
  src/security/tpm/Makefile.mk           | 30 ++++++++-----
  src/security/tpm/tpm2_log_serialized.h |  2 +-
  src/security/tpm/tspi.h                | 62 ++++++++++++++++++--------
- 4 files changed, 70 insertions(+), 31 deletions(-)
+ 4 files changed, 71 insertions(+), 31 deletions(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index 4a3ea9059df..d93d2a05e97 100644
+index 4a3ea905..cb6491e1 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
 @@ -92,6 +92,7 @@ config TPM_MEASURE_MRC_CACHE
@@ -34,18 +34,19 @@ index 4a3ea9059df..d93d2a05e97 100644
  	default TPM_LOG_TPM1 if TPM1
  	default TPM_LOG_TPM2 if TPM2
  
-@@ -99,6 +100,10 @@ config TPM_LOG_CB
+@@ -99,6 +100,11 @@ config TPM_LOG_CB
  	bool "coreboot's custom format"
  	help
  	  Custom coreboot-specific format of the log derived from TPM1 log format.
 +config TPM_LOG_TCG
 +	bool "TPM 1.2 or TPM 2.0 format (matches detected TPM)"
++	depends on TPM1 && TPM2
 +	help
 +	  Automatically select TCG log format depending on which TPM is present.
  config TPM_LOG_TPM1
  	bool "TPM 1.2 format"
  	depends on TPM1 && !TPM2
-@@ -116,7 +121,7 @@ endchoice
+@@ -116,7 +122,7 @@ endchoice
  
  choice
  	prompt "TPM2 hashing algorithm"
@@ -55,7 +56,7 @@ index 4a3ea9059df..d93d2a05e97 100644
  	default TPM_HASH_SHA256 if TPM2
  
 diff --git a/src/security/tpm/Makefile.mk b/src/security/tpm/Makefile.mk
-index fe16192ff67..ebecb32974a 100644
+index fe16192f..ebecb329 100644
 --- a/src/security/tpm/Makefile.mk
 +++ b/src/security/tpm/Makefile.mk
 @@ -70,16 +70,24 @@ verstage-$(CONFIG_TPM_LOG_CB) += tspi/log.c
@@ -95,7 +96,7 @@ index fe16192ff67..ebecb32974a 100644
  
  endif # CONFIG_TPM_MEASURED_BOOT
 diff --git a/src/security/tpm/tpm2_log_serialized.h b/src/security/tpm/tpm2_log_serialized.h
-index a11a2f6a7e5..aaaf576eca3 100644
+index a11a2f6a..aaaf576e 100644
 --- a/src/security/tpm/tpm2_log_serialized.h
 +++ b/src/security/tpm/tpm2_log_serialized.h
 @@ -17,7 +17,7 @@
@@ -108,7 +109,7 @@ index a11a2f6a7e5..aaaf576eca3 100644
  #    define TPM_20_LOG_DIGEST_MAX_LENGTH SHA1_DIGEST_SIZE
  #  endif
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index c0eb91d0d92..6ccad31dcdf 100644
+index c0eb91d0..6ccad31d 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
 @@ -15,6 +15,32 @@

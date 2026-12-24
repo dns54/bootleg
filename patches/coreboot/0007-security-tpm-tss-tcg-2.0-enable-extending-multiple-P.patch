@@ -17,24 +17,27 @@ Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/e7c961eba1c8799681793dcf0aba0a24c0a21dd7
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tss/tcg-2.0/tss.c            | 23 ++++++++++++-------
+ src/security/tpm/tss/tcg-2.0/tss.c            | 26 +++++++++++++------
  src/security/tpm/tss/tcg-2.0/tss_structures.h |  2 +-
- 2 files changed, 16 insertions(+), 9 deletions(-)
+ 2 files changed, 19 insertions(+), 9 deletions(-)
 
 diff --git a/src/security/tpm/tss/tcg-2.0/tss.c b/src/security/tpm/tss/tcg-2.0/tss.c
-index 7f722a561e4..ddfe13c7a68 100644
+index 01f552f8..dc17ab74 100644
 --- a/src/security/tpm/tss/tcg-2.0/tss.c
 +++ b/src/security/tpm/tss/tcg-2.0/tss.c
-@@ -144,18 +144,25 @@ tpm_result_t tlcl2_extend(int pcr_num, const struct tpm_digest *digests)
+@@ -144,18 +144,28 @@ tpm_result_t tlcl2_extend(int pcr_num, const struct tpm_digest *digests)
  {
  	struct tpm2_pcr_extend_cmd pcr_ext_cmd;
  	struct tpm2_response *response;
 -	TPM_ALG_ID alg;
-+	int i;
++	size_t i;
  
 -	alg = tpmalg_from_vb2_hash(digests[0].hash_type);
 -	if (alg == TPM_ALG_ERROR)
 +	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i) {
++		if (i >= ARRAY_SIZE(pcr_ext_cmd.digests.digests))
++			return TPM_CB_INVALID_ARG;
++
 +		TPM_ALG_ID alg = tpmalg_from_vb2_hash(digests[i].hash_type);
 +		if (alg == TPM_ALG_ERROR)
 +			return TPM_CB_HASH_ERROR;
@@ -60,7 +63,7 @@ index 7f722a561e4..ddfe13c7a68 100644
  	response = tlcl2_process_command(TPM2_PCR_Extend, &pcr_ext_cmd);
  
 diff --git a/src/security/tpm/tss/tcg-2.0/tss_structures.h b/src/security/tpm/tss/tcg-2.0/tss_structures.h
-index d9743ba76bb..515fe94fe3b 100644
+index d9743ba7..515fe94f 100644
 --- a/src/security/tpm/tss/tcg-2.0/tss_structures.h
 +++ b/src/security/tpm/tss/tcg-2.0/tss_structures.h
 @@ -17,7 +17,7 @@

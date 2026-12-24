@@ -39,11 +39,11 @@ Signed-off-by: Michał Kopeć <michal.kopec@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/564c563574bfe0b19d555f185baf73d0d47c1b9f
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tspi/log-tpm2.c | 72 +++++++++++++++++++++++---------
- 1 file changed, 52 insertions(+), 20 deletions(-)
+ src/security/tpm/tspi/log-tpm2.c | 80 ++++++++++++++++++++++++--------
+ 1 file changed, 60 insertions(+), 20 deletions(-)
 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 8d41d189061..eac73243be3 100644
+index 0c42b9dc..f2fdce96 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -166,6 +166,25 @@ static uint16_t get_log_footprint(const struct tpm_2_log_table *tclt)
@@ -82,7 +82,7 @@ index 8d41d189061..eac73243be3 100644
  		struct tpm_2_log_bottom *bottom;
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
-@@ -186,35 +203,50 @@ void *tpm2_log_cbmem_init(void)
+@@ -186,35 +203,56 @@ void *tpm2_log_cbmem_init(void)
  		if (!tclt)
  			return NULL;
  
@@ -126,8 +126,14 @@ index 8d41d189061..eac73243be3 100644
 +				(const struct tpm_2_log_table *)_tpm_log;
 +			uint32_t preram_nalg =
 +				le32toh(preram->header.num_of_algorithms);
++			bool preram_valid =
++				memcmp(preram->header.signature,
++				       TPM_20_SPEC_ID_EVENT_SIGNATURE,
++				       sizeof(TPM_20_SPEC_ID_EVENT_SIGNATURE)) == 0 &&
++				preram_nalg > 0 && preram_nalg <= ENABLED_TPM_ALGS_NUM &&
++				le32toh(get_log_bottom(preram)->magic) == TPM_20_LOG_VI_MAGIC;
 +
-+			if (preram_nalg != 0) {
++			if (preram_valid) {
 +				uint32_t i;
 +				hdr->num_of_algorithms =
 +					preram->header.num_of_algorithms;
@@ -150,12 +156,16 @@ index 8d41d189061..eac73243be3 100644
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
  		bottom->reserved = 0;
-@@ -442,7 +474,7 @@ void tpm2_preram_log_clear(void)
+@@ -462,9 +500,11 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
 -	tclt->header.num_of_algorithms = htole32(get_pcr_banks_info()->active_count);
++	strcpy((char *)tclt->header.signature, TPM_20_SPEC_ID_EVENT_SIGNATURE);
 +	fill_digest_sizes(&tclt->header, get_pcr_banks_info());
  
  	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
++	bottom->magic = htole32(TPM_20_LOG_VI_MAGIC);
  	bottom->num_entries = 0;
+ 	bottom->next_offset = 0;
+ 	bottom->max_offset = htole16((_etpm_log - _tpm_log) - get_log_footprint(tclt));

@@ -37,17 +37,17 @@ Link: https://github.com/Dasharo/coreboot/commit/8da4c77da1eba7145ea4ffd13e12e03
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  src/security/tpm/Kconfig         |  18 +--
- src/security/tpm/tspi.h          |  39 ++---
+ src/security/tpm/tspi.h          |  47 +++---
  src/security/tpm/tspi/crtm.c     |   7 +
- src/security/tpm/tspi/log-tpm2.c | 256 ++++++++++++++++++++++++++++++-
+ src/security/tpm/tspi/log-tpm2.c | 266 ++++++++++++++++++++++++++++++-
  src/security/tpm/tspi/logs.h     |   2 +
- 5 files changed, 283 insertions(+), 39 deletions(-)
+ 5 files changed, 298 insertions(+), 42 deletions(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index d93d2a05e97..b11b009085a 100644
+index cb6491e1..ae6dbe7d 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
-@@ -119,22 +119,20 @@ config TPM_LOG_TPM2
+@@ -120,22 +120,20 @@ config TPM_LOG_TPM2
  
  endchoice
  
@@ -79,7 +79,7 @@ index d93d2a05e97..b11b009085a 100644
  config TPM_MEASURED_BOOT_INIT_BOOTBLOCK
  	bool
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index 4d09aa72a0e..d178f354131 100644
+index 4d09aa72..7918b6c5 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
 @@ -41,36 +41,20 @@ static inline bool tpm_log_use_tpm2_format(void)
@@ -92,13 +92,15 @@ index 4d09aa72a0e..d178f354131 100644
 -static inline enum vb2_hash_algorithm tpm_log_alg(void)
 +static inline bool tpm_log_alg_active(enum vb2_hash_algorithm alg)
  {
- 	if (CONFIG(TPM_LOG_CB))
+-	if (CONFIG(TPM_LOG_CB))
 -		return (tlcl_get_family() == TPM_1 ? VB2_HASH_SHA1 : VB2_HASH_SHA256);
++	if (!CONFIG(TPM_MEASURED_BOOT) || CONFIG(TPM_LOG_CB))
 +		return alg == (tlcl_get_family() == TPM_1 ? VB2_HASH_SHA1 : VB2_HASH_SHA256);
  
  	if (tpm_log_use_tpm1_format())
 -		return VB2_HASH_SHA1;
--
++		return alg == VB2_HASH_SHA1;
+ 
 -	if (tpm_log_use_tpm2_format()) {
 -		if (CONFIG(TPM_HASH_SHA1))
 -			return VB2_HASH_SHA1;
@@ -109,8 +111,7 @@ index 4d09aa72a0e..d178f354131 100644
 -		if (CONFIG(TPM_HASH_SHA512))
 -			return VB2_HASH_SHA512;
 -	}
-+		return alg == VB2_HASH_SHA1;
- 
+-
 -	return VB2_HASH_INVALID;
 -}
 +	if (tpm_log_use_tpm2_format())
@@ -142,8 +143,30 @@ index 4d09aa72a0e..d178f354131 100644
  /**
   * Dump TPM log entries on console
   */
+@@ -234,10 +227,10 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
+  * This is a list of supported digests to be used in loops.
+  */
+ static const enum vb2_hash_algorithm enabled_tpm_algs[] __maybe_unused = {
+-#if CONFIG(TPM_HASH_SHA1) || CONFIG(TPM_LOG_CB)
++#if !CONFIG(TPM_MEASURED_BOOT) || CONFIG(TPM_HASH_SHA1) || CONFIG(TPM_LOG_CB)
+ 	VB2_HASH_SHA1,
+ #endif
+-#if CONFIG(TPM_HASH_SHA256) || CONFIG(TPM_LOG_CB)
++#if !CONFIG(TPM_MEASURED_BOOT) || CONFIG(TPM_HASH_SHA256) || CONFIG(TPM_LOG_CB)
+ 	VB2_HASH_SHA256,
+ #endif
+ #if CONFIG(TPM_HASH_SHA384)
+@@ -248,6 +241,8 @@ static const enum vb2_hash_algorithm enabled_tpm_algs[] __maybe_unused = {
+ #endif
+ };
+ 
++_Static_assert(ENABLED_TPM_ALGS_NUM > 0,
++	       "At least one TPM hash algorithm must be enabled.");
+ _Static_assert(ENABLED_TPM_ALGS_NUM <= HASH_COUNT,
+ 	       "Marshalling code of TSS 2.0 can't accommodate all enabled hashes.");
+ 
 diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
-index 450a8158e07..765ca03eb9a 100644
+index 450a8158..765ca03e 100644
 --- a/src/security/tpm/tspi/crtm.c
 +++ b/src/security/tpm/tspi/crtm.c
 @@ -215,6 +215,13 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
@@ -161,7 +184,7 @@ index 450a8158e07..765ca03eb9a 100644
  	i = 0;
  	while (!tpm_log_get(i++, &pcr, digests, &event_name)) {
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 5b0bdbc0ebb..8d41d189061 100644
+index 1b9618c0..0c42b9dc 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -29,11 +29,50 @@ struct log_event {
@@ -342,7 +365,7 @@ index 5b0bdbc0ebb..8d41d189061 100644
  
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
-@@ -179,6 +302,15 @@ void tpm2_log_dump(void)
+@@ -197,6 +320,15 @@ void tpm2_log_dump(void)
  	printk(BIOS_INFO, "\n");
  }
  
@@ -358,7 +381,7 @@ index 5b0bdbc0ebb..8d41d189061 100644
  /* The function assumes output buffer has enough space for the new event. */
  static void write_log_event(struct obuf *ob,
  			    const void *data,
-@@ -310,7 +442,7 @@ void tpm2_preram_log_clear(void)
+@@ -330,7 +462,7 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
@@ -367,7 +390,7 @@ index 5b0bdbc0ebb..8d41d189061 100644
  
  	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
  	bottom->num_entries = 0;
-@@ -334,3 +466,115 @@ void tpm2_log_copy_entries(const void *from, void *to)
+@@ -354,3 +486,125 @@ void tpm2_log_copy_entries(const void *from, void *to)
  	to_bottom->num_entries = from_bottom->num_entries;
  	to_bottom->next_offset = from_bottom->next_offset;
  }
@@ -460,23 +483,33 @@ index 5b0bdbc0ebb..8d41d189061 100644
 +	struct obuf ob;
 +	obuf_init(&ob, bottom->events, le16toh(old_bottom.max_offset) + size_diff);
 +
++	uint16_t written_entries = 0;
 +	for (i = 0; i < le16toh(old_bottom.num_entries); ++i) {
 +		struct log_event ev;
-+		read_log_event(&ib, &ev);
++		if (!read_log_event(&ib, &ev))
++			break;
 +
 +		int j, k = 0;
 +		struct tpm_digest digests[ENABLED_TPM_ALGS_NUM + 1];
++		struct vb2_hash digest_buf[ENABLED_TPM_ALGS_NUM];
 +		for (j = 0; j < ev.digest_count; ++j) {
 +			uint16_t alg = tpm2_alg_from_vb2_hash(ev.digests[j].hash_type);
-+			if (supports_digest(tclt, alg))
-+				digests[k++] = ev.digests[j];
++			if (supports_digest(tclt, alg)) {
++				size_t hash_size = vb2_digest_size(ev.digests[j].hash_type);
++				memcpy(digest_buf[k].raw, ev.digests[j].hash, hash_size);
++				digests[k].hash_type = ev.digests[j].hash_type;
++				digests[k].hash = digest_buf[k].raw;
++				k++;
++			}
 +		}
 +		digests[k].hash_type = VB2_HASH_INVALID;
 +
 +		write_log_event(&ob, ev.name, ev.name_len, ev.pcr, ev.event_type, digests);
++		written_entries++;
 +	}
 +
 +	*bottom = old_bottom;
++	bottom->num_entries = htole16(written_entries);
 +	bottom->max_offset = htole16(le16toh(old_bottom.max_offset) + size_diff);
 +	bottom->next_offset = htole16(obuf_nr_written(&ob));
 +
@@ -484,7 +517,7 @@ index 5b0bdbc0ebb..8d41d189061 100644
 +	       le16toh(bottom->max_offset) - obuf_nr_written(&ob));
 +}
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
-index 6085100d62c..7ba71ab7904 100644
+index 6085100d..7ba71ab7 100644
 --- a/src/security/tpm/tspi/logs.h
 +++ b/src/security/tpm/tspi/logs.h
 @@ -46,7 +46,9 @@ void tpm2_log_copy_entries(const void *from, void *to);

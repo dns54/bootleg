@@ -26,13 +26,13 @@ Link: https://github.com/Dasharo/coreboot/commit/57cc536cd0f84211a6df671a77fde0f
 [Deividas Nastajus: added tpm2_alg_to_vb2_hash() to logs.h, from Dasharo's 736ddd903d75; tpm2_log_startup_locality() left out, nothing calls it]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tpm2_log_serialized.h |  64 ++----
- src/security/tpm/tspi/log-tpm2.c       | 298 +++++++++++++++++--------
+ src/security/tpm/tpm2_log_serialized.h |  64 ++---
+ src/security/tpm/tspi/log-tpm2.c       | 318 ++++++++++++++++++-------
  src/security/tpm/tspi/logs.h           |  17 ++
- 3 files changed, 242 insertions(+), 137 deletions(-)
+ 3 files changed, 262 insertions(+), 137 deletions(-)
 
 diff --git a/src/security/tpm/tpm2_log_serialized.h b/src/security/tpm/tpm2_log_serialized.h
-index aaaf576eca3..cc655b4b9f8 100644
+index aaaf576e..cc655b4b 100644
 --- a/src/security/tpm/tpm2_log_serialized.h
 +++ b/src/security/tpm/tpm2_log_serialized.h
 @@ -9,62 +9,36 @@
@@ -118,7 +118,7 @@ index aaaf576eca3..cc655b4b9f8 100644
  
  #endif
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index c6eefba7173..5b0bdbc0ebb 100644
+index c6eefba7..1b9618c0 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -12,6 +12,7 @@
@@ -178,7 +178,7 @@ index c6eefba7173..5b0bdbc0ebb 100644
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
  		if (tclt)
-@@ -47,138 +77,229 @@ void *tpm2_log_cbmem_init(void)
+@@ -47,138 +77,249 @@ void *tpm2_log_cbmem_init(void)
  		hdr = &tclt->header;
  
  		hdr->event_type = htole32(EV_NO_ACTION);
@@ -220,25 +220,41 @@ index c6eefba7173..5b0bdbc0ebb 100644
  	return tclt;
  }
  
-+/* The function assumes input buffer includes a complete event. */
-+static void read_log_event(struct ibuf *ib, struct log_event *ev)
++/* Returns true if a complete, valid event was read from ib. */
++static bool read_log_event(struct ibuf *ib, struct log_event *ev)
 +{
-+	ibuf_read_le32(ib, &ev->pcr);
-+	ibuf_read_le32(ib, &ev->event_type);
-+	ibuf_read_le32(ib, &ev->digest_count);
++	if (ibuf_read_le32(ib, &ev->pcr) < 0 ||
++	    ibuf_read_le32(ib, &ev->event_type) < 0 ||
++	    ibuf_read_le32(ib, &ev->digest_count) < 0)
++		return false;
++
++	if (ev->digest_count > ARRAY_SIZE(ev->digests))
++		return false;
 +
 +	uint32_t i;
 +	for (i = 0; i < ev->digest_count; ++i) {
 +		uint16_t alg;
-+		ibuf_read_le16(ib, &alg);
++		if (ibuf_read_le16(ib, &alg) < 0)
++			return false;
 +
 +		ev->digests[i].hash_type = tpm2_alg_to_vb2_hash(alg);
-+		ev->digests[i].hash = ibuf_oob_drain(ib,
-+						     vb2_digest_size(ev->digests[i].hash_type));
++		size_t hash_size = vb2_digest_size(ev->digests[i].hash_type);
++		if (hash_size == 0)
++			return false;
++
++		ev->digests[i].hash = ibuf_oob_drain(ib, hash_size);
++		if (ev->digests[i].hash == NULL)
++			return false;
 +	}
 +
-+	ibuf_read_le32(ib, &ev->name_len);
++	if (ibuf_read_le32(ib, &ev->name_len) < 0)
++		return false;
++
 +	ev->name = ibuf_oob_drain(ib, ev->name_len);
++	if (ev->name == NULL)
++		return false;
++
++	return true;
 +}
 +
 +/* Returns true if an event was parsed successfully. */
@@ -246,13 +262,15 @@ index c6eefba7173..5b0bdbc0ebb 100644
 +			    struct log_event *ev,
 +			    uint16_t *offset)
 +{
-+	if (*offset == le16toh(bottom->next_offset))
++	const uint16_t next_offset = le16toh(bottom->next_offset);
++	if (*offset >= next_offset)
 +		return false;
 +
 +	struct ibuf ib;
-+	ibuf_init(&ib, &bottom->events[*offset], le16toh(bottom->next_offset) - *offset);
++	ibuf_init(&ib, &bottom->events[*offset], next_offset - *offset);
 +
-+	read_log_event(&ib, ev);
++	if (!read_log_event(&ib, ev) || ibuf_nr_read(&ib) == 0)
++		return false;
 +
 +	*offset += ibuf_nr_read(&ib);
 +	return true;
@@ -275,27 +293,27 @@ index c6eefba7173..5b0bdbc0ebb 100644
 -	hash_size = vb2_digest_size(tpm_log_alg());
 -	alg_name = vb2_get_hash_algorithm_name(tpm_log_alg());
 +	bottom = get_log_bottom(tclt);
-+
-+	offset = 0;
-+	while (parse_log_event(bottom, &ev, &offset)) {
-+		uint32_t i;
  
 -	printk(BIOS_INFO, "coreboot TPM 2.0 measurements:\n\n");
 -	for (i = 0; i < le16toh(tclt->vendor.num_entries); i++) {
 -		struct tpm_2_log_entry *tce = &tclt->entries[i];
-+		printk(BIOS_INFO, " PCR-%u [%s]:\n", ev.pcr, ev.name);
++	offset = 0;
++	while (parse_log_event(bottom, &ev, &offset)) {
++		uint32_t i;
  
 -		printk(BIOS_INFO, " PCR-%u ", le32toh(tce->pcr));
++		printk(BIOS_INFO, " PCR-%u [%s]:\n", ev.pcr, ev.name);
+ 
+-		for (j = 0; j < hash_size; j++)
+-			printk(BIOS_INFO, "%02x", tce->digest[j]);
 +		for (i = 0; i < ev.digest_count; ++i) {
 +			enum vb2_hash_algorithm hash_type;
 +			int digest_size, j;
  
--		for (j = 0; j < hash_size; j++)
--			printk(BIOS_INFO, "%02x", tce->digest[j]);
+-		printk(BIOS_INFO, " %s [%s]\n", alg_name, tce->data);
 +			hash_type = ev.digests[i].hash_type;
 +			digest_size = vb2_digest_size(hash_type);
- 
--		printk(BIOS_INFO, " %s [%s]\n", alg_name, tce->data);
++
 +			printk(BIOS_INFO, "  %6s: ", vb2_get_hash_algorithm_name(hash_type));
 +			for (j = 0; j < digest_size; ++j)
 +				printk(BIOS_INFO, "%02x", ev.digests[i].hash[j]);
@@ -344,7 +362,9 @@ index c6eefba7173..5b0bdbc0ebb 100644
 -		printk(BIOS_WARNING, "TPM LOG: digest is of unsupported type: %s\n",
 -		       vb2_get_hash_algorithm_name(digests[0].hash_type));
 +	obuf_write_le32(ob, data_len);
-+	obuf_write(ob, data, data_len);
++	void *dst = obuf_oob_fill(ob, data_len);
++	if (dst != NULL)
++		memmove(dst, data, data_len);
 +}
 +
 +static void add_log_table_entry(struct tpm_2_log_table *tclt,
@@ -472,7 +492,7 @@ index c6eefba7173..5b0bdbc0ebb 100644
  }
  
  void tpm2_preram_log_clear(void)
-@@ -186,37 +307,30 @@ void tpm2_preram_log_clear(void)
+@@ -186,37 +327,30 @@ void tpm2_preram_log_clear(void)
  	printk(BIOS_INFO, "TPM LOG: clearing the log\n");
  	/*
  	 * Pre-RAM log is only for internal use and isn't exported anywhere, hence it's header
@@ -529,7 +549,7 @@ index c6eefba7173..5b0bdbc0ebb 100644
 +	to_bottom->next_offset = from_bottom->next_offset;
  }
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
-index 71f81148c82..6085100d62c 100644
+index 71f81148..6085100d 100644
 --- a/src/security/tpm/tspi/logs.h
 +++ b/src/security/tpm/tspi/logs.h
 @@ -65,4 +65,21 @@ static inline uint16_t tpm2_alg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
