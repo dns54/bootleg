@@ -27,8 +27,8 @@ runCommand "edk2-bootleg-src"
   ''
   cp -r ${inputs.edk2} $out
   chmod -R u+w $out
-  for p in ${lib.concatStringsSep " " (lib.filesystem.listFilesRecursive ../patches/edk2)}; do
-    git -C $out apply $p
+  for p in ${lib.escapeShellArgs (builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (lib.filesystem.listFilesRecursive ../patches/edk2))}; do
+    git -C $out apply "$p"
   done
   install -Dm644 -t $out/UefiPayloadPkg/NetworkDrivers ${ipxeDriver}/ipxe.efidrv
 ''

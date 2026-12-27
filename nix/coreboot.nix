@@ -22,21 +22,22 @@
   pname,
   descriptor,
   capsuleCert,
+  platform ? null,
+  fspPackage ? null,
 }:
 
 let
   version = "${release}+g${rev}";
   corebootVersion = "g${inputs.coreboot.shortRev}";
+  patchFiles = dir: builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (lib.filesystem.listFilesRecursive dir);
 
   source = stdenvNoCC.mkDerivation {
     name = "${pname}-source";
     src = inputs.coreboot;
 
     patches =
-      lib.filesystem.listFilesRecursive ../patches/coreboot
-      ++ lib.optionals (builtins.pathExists (board + "/patches")) (
-        lib.filesystem.listFilesRecursive (board + "/patches")
-      );
+      patchFiles ../patches/coreboot
+      ++ lib.optionals (builtins.pathExists (board + "/patches")) (patchFiles (board + "/patches"));
 
     postPatch = ''
       rm -r 3rdparty/intel-microcode
@@ -50,7 +51,9 @@ let
       chmod -R u+w .
 
       rm -r 3rdparty/{amd_blobs,arm-trusted-firmware,qc_blobs,opensbi,stm,blobs} 3rdparty/vboot/tests
-      find 3rdparty/fsp -maxdepth 1 -name '*FspBinPkg' ! -name KabylakeFspBinPkg -exec rm -r {} +
+      ${lib.optionalString (fspPackage != null) ''
+        find 3rdparty/fsp -maxdepth 1 -name '*FspBinPkg' ! -name ${lib.escapeShellArg fspPackage} -exec rm -r {} +
+      ''}
       rm -r $w/SecurityPkg/DeviceSecurity/SpdmLib/libspdm/os_stub/{openssllib,mbedtlslib} \
         $w/LvglPkg/Library/LvglLib/lvgl/{tests,docs,demos,examples} \
         $w/CryptoPkg/Library/OpensslLib/openssl/{test,fuzz} \
@@ -139,14 +142,15 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     install -Dm644 -t $out .config
 
-    ifdtool -x build/coreboot.rom
+    ifdtool ${lib.optionalString (platform != null) "-p ${lib.escapeShellArg platform}"} -x build/coreboot.rom
     cmp flashregion_0_flashdescriptor.bin ${descriptor}
     install -m644 flashregion_0_flashdescriptor.bin $out/descriptor.bin
     install -m644 flashregion_1_bios.bin $out/bios.bin
 
     python3 payloads/external/edk2/workspace/mrchromebox/UefiPayloadPkg/Tools/AppendRmapManifest.py \
       -r COREBOOT -o $out/coreboot.rmap.rom build/coreboot.rom
-    sed -n 's/^CONFIG_DRIVERS_EFI_MAIN_FW_GUID="\(.*\)"$/\1/p' .config > $out/capsule-guid
+    sed -n 's/^CONFIG_DRIVERS_EFI_MAIN_FW_GUID="\([^"][^"]*\)"$/\1/p' .config > $out/capsule-guid
+    grep -Eq '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$' $out/capsule-guid
     echo ${release} > $out/capsule-version
     runHook postInstall
   '';

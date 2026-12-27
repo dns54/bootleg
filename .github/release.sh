@@ -5,7 +5,7 @@ set -euo pipefail
 board=$1
 version=$(<result/capsule-version)
 guid=$(<result/capsule-guid)
-repo=${GITHUB_REPOSITORY,,}
+repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 id=io.github.${repo/\//.}.$board
 url=https://github.com/$GITHUB_REPOSITORY/releases/download/$version
 timestamp=$(git log -1 --format=%ct)
@@ -15,7 +15,7 @@ keys=$PWD/keys
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (umask 077 && printf '%s\n' "$CAPSULE_SIGNER" > "$work/signer.pem")
-openssl pkey -in "$work/signer.pem" -out "$work/signer.key"
+(umask 077 && openssl pkey -in "$work/signer.pem" -out "$work/signer.key")
 openssl x509 -in "$work/signer.pem" -out "$work/signer.crt"
 sign() { jcat-tool self-sign --kind sha256 "$@" && jcat-tool sign "$@" "$work/signer.crt" "$work/signer.key"; }
 
@@ -25,14 +25,14 @@ gencap() {
     --trusted-public-cert "$keys/capsule-root.pem" "$@"
 }
 
-mkdir -p dist
+rm -rf dist && mkdir -p dist
 cap=bootleg-$board-$version.cap
 gencap --encode --output "dist/$cap" --guid "$guid" --capflag PersistAcrossReset \
   --fw-version "$version" --lsv "$version" result/coreboot.rmap.rom
 # The firmware accepts only capsules that chain to capsule-root.pem. On a bad signature
 # GenerateCapsule --decode prints a warning and still exits 0, so check its output.
-gencap --decode --output "$work/check" "dist/$cap" > "$work/check.log"
-if grep -q 'verification failed' "$work/check.log"; then
+gencap --decode --output "$work/check" "dist/$cap" > "$work/check.log" 2>&1
+if grep -qi 'verification failed' "$work/check.log"; then
   cat "$work/check.log" >&2
   exit 1
 fi
@@ -89,4 +89,4 @@ cp "dist/$cap" "$work/cab/firmware.bin"
 name=bootleg-$board-$version-source
 src=$(nix build --no-link --print-out-paths ".#$board-capsule.source")
 tar -C "$src" -cf - --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$timestamp" \
-  --transform "s|^\.|$name|" . | xz -T0 -6 > "dist/$name.tar.xz"
+  --transform "flags=S;s|^\.|$name|" . | xz -T0 -6 > "dist/$name.tar.xz"

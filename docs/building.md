@@ -65,7 +65,7 @@ Each `boards/<board>/` has two outputs.
 
 ## Version
 
-- The commit date, `YYMMDDHHMM` in UTC (or the current UTC time with a `-dirty` suffix on uncommitted trees)
+- The commit date, `YYMMDDHHMM` in UTC (or the current UTC time on uncommitted trees, with `-dirty` appended to `<commit>`)
 - Shown as `bootleg <version>+g<commit>` (SMBIOS BIOS version); the same number is the ESRT version
 
 ## Board layout

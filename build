@@ -5,7 +5,7 @@ set -eu
 NIX_VERSION=2.36.1
 NIX_IMAGE="nixos/nix:$NIX_VERSION"
 NIX_VOLUME="bootleg-nix-$NIX_VERSION"
-NIX_CONFIG='experimental-features = nix-command flakes
+CONTAINER_NIX_CONFIG='experimental-features = nix-command flakes
 accept-flake-config = true
 sandbox = false
 filter-syscalls = false'
@@ -67,19 +67,26 @@ run_container() {
     -v "$NIX_VOLUME:/nix" \
     -v "$root:/src:$mount_mode" \
     -w /src \
-    -e "NIX_CONFIG=$NIX_CONFIG" \
+    -e "NIX_CONFIG=$CONTAINER_NIX_CONFIG" \
     -e GIT_CONFIG_COUNT=1 \
     -e GIT_CONFIG_KEY_0=safe.directory \
     -e 'GIT_CONFIG_VALUE_0=*' \
     "$NIX_IMAGE" "$@"
 
-  if [ "$tty_mode" = interactive ]; then
-    if [ -t 0 ] && [ -t 1 ]; then
-      set -- -i -t "$@"
-    elif [ -t 0 ]; then
-      set -- -i "$@"
-    fi
-  fi
+  case $tty_mode in
+    interactive)
+      if [ -t 0 ] && [ -t 1 ]; then
+        set -- -i -t "$@"
+      else
+        set -- -i "$@"
+      fi
+      ;;
+    tty)
+      if [ -t 0 ] && [ -t 1 ]; then
+        set -- -i -t "$@"
+      fi
+      ;;
+  esac
 
   "$rt" run "$@"
 }
@@ -88,7 +95,7 @@ cmd_build() {
   target=${1#.#}
   shift
   case $target in
-    ''|-*|*/*|*..*)
+    ''|'.'*|'-'*|*/*|*..*)
       printf 'error: invalid target: %s\n' "$target" >&2
       exit 1
       ;;
@@ -97,24 +104,56 @@ cmd_build() {
   out_dir="$root/out/$target"
   tmp=''
   tmp_tar=''
+  out_link=''
   cleanup() {
     [ -n "$tmp_tar" ] && rm -f "$tmp_tar"
+    [ -n "$out_link" ] && rm -f "$out_link" "$out_link-"*
     if [ -n "$tmp" ] && [ -e "$tmp" ]; then
       chmod -R u+w "$tmp" 2>/dev/null || :
       rm -rf "$tmp"
     fi
+    rmdir "$root/out" 2>/dev/null || :
   }
 
+  mkdir -p "$root/out"
+  tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
+  trap 'cleanup' EXIT
+  trap 'trap - EXIT; cleanup; exit 130' INT
+  trap 'trap - EXIT; cleanup; exit 143' TERM
+
   if use_native_nix; then
-    mkdir -p "$root/out"
-    tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
-    trap 'cleanup' EXIT
-    trap 'cleanup; exit 130' INT
-    trap 'cleanup; exit 143' TERM
+    out_link="$tmp.result"
     (cd "$root" && nix --extra-experimental-features 'nix-command flakes' --accept-flake-config \
-      build --no-write-lock-file --out-link "$tmp/.result" ".#$target" "$@")
-    src=$(readlink -f "$tmp/.result")
-    rm -f "$tmp/.result"
+      build --no-write-lock-file --out-link "$out_link" ".#$target" "$@")
+    res=''
+    if [ -L "$out_link" ]; then
+      res=$out_link
+    else
+      for f in "$out_link-"*; do
+        [ -L "$f" ] || continue
+        if [ -n "$res" ]; then
+          printf 'error: multiple non-default outputs for %s are not supported\n' "$target" >&2
+          exit 1
+        fi
+        res=$f
+      done
+    fi
+    if [ -z "$res" ]; then
+      cleanup
+      trap - EXIT INT TERM
+      return 0
+    fi
+    if [ ! -e "$res" ]; then
+      printf 'error: build result symlink is broken for %s\n' "$target" >&2
+      exit 1
+    fi
+    src=$(readlink -f "$res" || true)
+    if [ -z "$src" ] || [ ! -e "$src" ]; then
+      printf 'error: failed to resolve build output for %s\n' "$target" >&2
+      exit 1
+    fi
+    rm -f "$out_link" "$out_link-"*
+    out_link=''
     if [ -d "$src" ]; then
       cp -R "$src/." "$tmp/"
     else
@@ -122,26 +161,64 @@ cmd_build() {
     fi
     chmod -R u+w "$tmp"
   else
-    run_container ro interactive sh -c '
-      target=$1; shift
+    link_name=$(basename "$tmp")
+    run_container ro tty sh -c '
+      set -eu
+      target=$1; link=$2; shift 2
       mkdir -p /nix/var/nix/gcroots/bootleg
-      exec nix build --no-write-lock-file --out-link "/nix/var/nix/gcroots/bootleg/$target" ".#$target" "$@"
-    ' _ "$target" "$@"
+      rm -f "/nix/var/nix/gcroots/bootleg/$link" "/nix/var/nix/gcroots/bootleg/$link-"*
+      exec nix build --no-write-lock-file --out-link "/nix/var/nix/gcroots/bootleg/$link" ".#$target" "$@"
+    ' _ "$target" "$link_name" "$@"
 
-    mkdir -p "$root/out"
-    tmp=$(mktemp -d "$root/out/.tmp.XXXXXX")
     tmp_tar="$tmp.tar"
-    trap 'cleanup' EXIT
-    trap 'cleanup; exit 130' INT
-    trap 'cleanup; exit 143' TERM
+    rc=0
     run_container ro raw sh -c '
-      p=$(readlink -f "/nix/var/nix/gcroots/bootleg/$1")
+      set -eu
+      link="/nix/var/nix/gcroots/bootleg/$2"
+      trap '\''rm -f "$link" "$link-"*'\'' EXIT
+      trap '\''trap - EXIT; rm -f "$link" "$link-"*; exit 130'\'' INT
+      trap '\''trap - EXIT; rm -f "$link" "$link-"*; exit 143'\'' TERM
+      res=""
+      if [ -L "$link" ]; then
+        res=$link
+      else
+        for f in "$link-"*; do
+          [ -L "$f" ] || continue
+          if [ -n "$res" ]; then
+            printf "error: multiple non-default outputs for %s are not supported\n" "$1" >&2
+            exit 1
+          fi
+          res=$f
+        done
+      fi
+      if [ -z "$res" ]; then
+        exit 42
+      fi
+      if [ ! -e "$res" ]; then
+        printf "error: build result symlink is broken for %s\n" "$1" >&2
+        exit 1
+      fi
+      p=$(readlink -f "$res" || true)
+      if [ -z "$p" ] || [ ! -e "$p" ]; then
+        printf "error: failed to resolve build output for %s\n" "$1" >&2
+        exit 1
+      fi
+      mv -fT "$res" "/nix/var/nix/gcroots/bootleg/$1"
+      rm -f "$link" "$link-"*
+      trap - EXIT INT TERM
       if [ -d "$p" ]; then
         exec tar --mode=u+w -C "$p" -cf - .
       else
         exec tar --mode=u+w -C "$(dirname "$p")" -cf - "$(basename "$p")"
       fi
-    ' _ "$target" > "$tmp_tar"
+    ' _ "$target" "$link_name" > "$tmp_tar" || rc=$?
+    if [ "$rc" -eq 42 ]; then
+      cleanup
+      trap - EXIT INT TERM
+      return 0
+    elif [ "$rc" -ne 0 ]; then
+      exit "$rc"
+    fi
     if [ ! -s "$tmp_tar" ]; then
       printf 'error: failed to export build output for %s\n' "$target" >&2
       exit 1
@@ -151,8 +228,10 @@ cmd_build() {
     tmp_tar=''
   fi
 
-  chmod 755 "$tmp"
-  if [ -e "$out_dir" ]; then
+  chmod +rwx,o-w "$tmp"
+  if [ -L "$out_dir" ]; then
+    rm -f "$out_dir"
+  elif [ -e "$out_dir" ]; then
     chmod -R u+w "$out_dir"
     rm -rf "$out_dir"
   fi
@@ -179,6 +258,10 @@ cmd_nix() {
 cmd_shell() {
   if use_native_nix; then
     cd "$root"
+    NIX_CONFIG="${NIX_CONFIG:+${NIX_CONFIG}
+}extra-experimental-features = nix-command flakes
+accept-flake-config = true"
+    export NIX_CONFIG
     exec "${SHELL:-sh}" "$@"
   else
     run_container rw interactive bash "$@"
@@ -186,8 +269,14 @@ cmd_shell() {
 }
 
 cmd_clean() {
-  if [ -d "$root/out" ]; then
-    chmod -R u+w "$root/out"
+  if [ $# -ne 0 ]; then
+    printf 'error: clean takes no arguments\n' >&2
+    exit 1
+  fi
+  if [ -L "$root/out" ]; then
+    rm -f "$root/out"
+  elif [ -e "$root/out" ]; then
+    chmod -R u+w "$root/out" 2>/dev/null || :
     rm -rf "$root/out"
   fi
   if rt=$(container_runtime 2>/dev/null); then
@@ -206,6 +295,6 @@ case $1 in
   -h|--help|help) usage ;;
   nix) shift; cmd_nix "$@" ;;
   shell) shift; cmd_shell "$@" ;;
-  clean) cmd_clean ;;
+  clean) shift; cmd_clean "$@" ;;
   *) cmd_build "$@" ;;
 esac

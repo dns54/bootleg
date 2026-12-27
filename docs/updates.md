@@ -54,8 +54,9 @@ into the ROM and verifies signatures against both), then run:
 ```sh
 nix build .#<board>-capsule
 CAPSULE_SIGNER="$(cat signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
-  nix shell --inputs-from . nixpkgs#coreutils nixpkgs#libjcat nixpkgs#gcab nixpkgs#zstd \
-  nixpkgs#python3 nixpkgs#openssl nixpkgs#jq nixpkgs#gnutar nixpkgs#xz \
+  nix shell --inputs-from . nixpkgs#coreutils nixpkgs#diffutils nixpkgs#gitMinimal \
+  nixpkgs#gnugrep nixpkgs#libjcat nixpkgs#gcab nixpkgs#zstd nixpkgs#python3 \
+  nixpkgs#openssl nixpkgs#jq nixpkgs#gnutar nixpkgs#xz \
   -c .github/release.sh <board>
 ```
 
