@@ -40,8 +40,8 @@ Link: https://github.com/Dasharo/coreboot/commit/564c563574bfe0b19d555f185baf73d
 [Deividas Nastajus: added tpm2_log_header_valid(), empty-log realignment and digest/header checks in add_log_table_entry(), and pre-access region bounds guards for _tpm_log]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tspi/log-tpm2.c |  232 ++++++++++++++++++++++++++++++++++++++++-------
- 1 file changed, 199 insertions(+), 33 deletions(-)
+ src/security/tpm/tspi/log-tpm2.c |  237 ++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 204 insertions(+), 33 deletions(-)
 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
 index 0c42b9dc..f2fdce96 100644
@@ -91,7 +91,7 @@ index 0c42b9dc..f2fdce96 100644
  void *tpm2_log_cbmem_init(void)
  {
  	static struct tpm_2_log_table *tclt;
-@@ -184,48 +221,74 @@ void *tpm2_log_cbmem_init(void)
+@@ -184,48 +221,75 @@ void *tpm2_log_cbmem_init(void)
  		return tclt;
  
  	if (ENV_HAS_CBMEM) {
@@ -119,13 +119,14 @@ index 0c42b9dc..f2fdce96 100644
 +			const size_t region_size = (size_t)(_etpm_log - _tpm_log);
 +			if (region_size >= sizeof(*p)) {
 +				const uint32_t nalg = le32toh(p->header.num_of_algorithms);
-+				const size_t min_size = sizeof(*p) +
-+					nalg * sizeof(p->header.digest_sizes[0]) +
-+					sizeof(struct tpm_2_log_bottom);
-+				if (nalg > 0 && nalg <= ENABLED_TPM_ALGS_NUM &&
-+				    min_size <= region_size && tpm2_log_header_valid(p) &&
-+				    le16toh(get_log_bottom(p)->next_offset) > 0)
-+					preram = p;
++				if (nalg > 0 && nalg <= ENABLED_TPM_ALGS_NUM) {
++					const size_t min_size = sizeof(*p) +
++						nalg * sizeof(p->header.digest_sizes[0]) +
++						sizeof(struct tpm_2_log_bottom);
++					if (min_size <= region_size && tpm2_log_header_valid(p) &&
++					    le16toh(get_log_bottom(p)->next_offset) > 0)
++						preram = p;
++				}
 +			}
 +		}
 +		if (!preram) {
@@ -185,7 +186,7 @@ index 0c42b9dc..f2fdce96 100644
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
  		bottom->reserved = 0;
-@@ -305,7 +368,7 @@ void tpm2_log_dump(void)
+@@ -305,7 +369,7 @@ void tpm2_log_dump(void)
  	const struct tpm_2_log_bottom *bottom;
  
  	tclt = tpm_log_init();
@@ -194,7 +195,7 @@ index 0c42b9dc..f2fdce96 100644
  		return;
  
  	bottom = get_log_bottom(tclt);
-@@ -391,17 +454,19 @@ static void add_log_table_entry(struct tpm_2_log_table *tclt,
+@@ -391,17 +455,19 @@ static void add_log_table_entry(struct tpm_2_log_table *tclt,
  
  	size_t needed_size = 4 * sizeof(uint32_t) + data_len;
  	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i) {
@@ -219,7 +220,7 @@ index 0c42b9dc..f2fdce96 100644
  		return;
  	}
  
-@@ -430,6 +495,14 @@ void tpm2_log_add_table_entry(const char *name, uint32_t pcr, const struct tpm_d
+@@ -430,6 +496,14 @@ void tpm2_log_add_table_entry(const char *name, uint32_t pcr, const struct tpm_d
  		printk(BIOS_WARNING, "TPM LOG: non-existent!\n");
  		return;
  	}
@@ -234,7 +235,7 @@ index 0c42b9dc..f2fdce96 100644
  
  	if (!name) {
  		printk(BIOS_WARNING, "TPM LOG: entry name not set\n");
-@@ -448,7 +521,7 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
+@@ -448,7 +522,7 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
  	struct tpm_2_log_bottom *bottom;
  
  	tclt = tpm_log_init();
@@ -243,7 +244,7 @@ index 0c42b9dc..f2fdce96 100644
  		return 1;
  
  	bottom = get_log_bottom(tclt);
-@@ -480,6 +553,14 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
+@@ -480,6 +554,14 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
  uint16_t tpm2_log_get_size(const void *log_table)
  {
  	const struct tpm_2_log_table *tclt = log_table;
@@ -258,7 +259,7 @@ index 0c42b9dc..f2fdce96 100644
  	return le16toh(get_log_bottom(tclt)->num_entries);
  }
  
-@@ -501,27 +582,107 @@ void tpm2_preram_log_clear(void)
+@@ -501,27 +583,111 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
@@ -323,10 +324,14 @@ index 0c42b9dc..f2fdce96 100644
 +			return;
 +		}
 +		const uint32_t nalg = le32toh(from_tbl->header.num_of_algorithms);
++		if (nalg == 0 || nalg > ENABLED_TPM_ALGS_NUM) {
++			printk(BIOS_WARNING, "TPM LOG: invalid pre-RAM algorithm count!\n");
++			return;
++		}
 +		const size_t min_size = sizeof(*from_tbl) +
 +			nalg * sizeof(from_tbl->header.digest_sizes[0]) +
 +			sizeof(struct tpm_2_log_bottom);
-+		if (nalg == 0 || nalg > ENABLED_TPM_ALGS_NUM || min_size > region_size) {
++		if (min_size > region_size) {
 +			printk(BIOS_WARNING, "TPM LOG: pre-RAM header exceeds region size!\n");
 +			return;
 +		}
@@ -373,7 +378,7 @@ index 0c42b9dc..f2fdce96 100644
  	to_bottom->num_entries = from_bottom->num_entries;
  	to_bottom->next_offset = from_bottom->next_offset;
  }
-@@ -547,6 +708,11 @@ void tpm2_log_align_with_tpm(void)
+@@ -547,6 +713,11 @@ void tpm2_log_align_with_tpm(void)
  		return;
  	}
  
