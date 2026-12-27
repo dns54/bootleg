@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Mon, 15 Dec 2025 21:34:14 +0200
-Subject: [PATCH 09/26] security/vboot/tpm_common.c: support multiple banks
+Subject: [PATCH 10/26] security/vboot/tpm_common.c: support multiple banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -16,7 +16,7 @@ Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/7d3c868f72457667c64b77c985351886d6ffcea6
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/vboot/tpm_common.c | 29 ++++++++++++++++++++++-------
+ src/security/vboot/tpm_common.c |   29 ++++++++++++++++++++++-------
  1 file changed, 22 insertions(+), 7 deletions(-)
 
 diff --git a/src/security/vboot/tpm_common.c b/src/security/vboot/tpm_common.c
@@ -43,7 +43,7 @@ index 1f7bd3c1729..04a7dc31805 100644
 -		{ .hash_type = algo, .hash = buffer },
 -		{ .hash_type = VB2_HASH_INVALID }
 -	};
-+	int i, j;
++	size_t i, j;
 +	struct tpm_digest digests[ENABLED_TPM_ALGS_NUM + 1];
 +	for (i = 0, j = 0; i < ENABLED_TPM_ALGS_NUM; ++i) {
 +		enum vb2_hash_algorithm alg = enabled_tpm_algs[i];

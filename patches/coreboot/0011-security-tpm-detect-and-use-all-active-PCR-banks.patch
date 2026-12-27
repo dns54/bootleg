@@ -33,15 +33,15 @@ Upstream-Status: Pending
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/8da4c77da1eba7145ea4ffd13e12e034357d8952
-[Deividas Nastajus: tpm_log_align_with_tpm() declared in tspi.h by hand; tpm2_log_startup_locality() left out, nothing calls it]
+[Deividas Nastajus: tpm_log_align_with_tpm() declared in tspi.h by hand; tpm2_log_startup_locality() left out, nothing calls it; hardened get_pcr_banks_info() and tpm2_log_align_with_tpm() bounds/warning rate-limiting]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/Kconfig         |  18 +--
- src/security/tpm/tspi.h          |  47 +++---
- src/security/tpm/tspi/crtm.c     |   7 +
- src/security/tpm/tspi/log-tpm2.c | 266 ++++++++++++++++++++++++++++++-
- src/security/tpm/tspi/logs.h     |   2 +
- 5 files changed, 298 insertions(+), 42 deletions(-)
+ src/security/tpm/Kconfig         |   18 ++++++++----------
+ src/security/tpm/tspi.h          |   47 ++++++++++++++++++----------------------
+ src/security/tpm/tspi/crtm.c     |    7 +++++++
+ src/security/tpm/tspi/log-tpm2.c |  297 +++++++++++++++++++++++++++++++++++++++-
+ src/security/tpm/tspi/logs.h     |    2 ++
+ 5 files changed, 329 insertions(+), 42 deletions(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
 index cb6491e1..ae6dbe7d 100644
@@ -87,7 +87,7 @@ index 4d09aa72..7918b6c5 100644
  
  /**
 - * Retrieves hash algorithm used by TPM event log or VB2_HASH_INVALID.
-+ * Checks whether a PCR banks corresponding to a hash algorithm is active.
++ * Checks whether a PCR bank corresponding to a hash algorithm is active.
   */
 -static inline enum vb2_hash_algorithm tpm_log_alg(void)
 +static inline bool tpm_log_alg_active(enum vb2_hash_algorithm alg)
@@ -118,7 +118,7 @@ index 4d09aa72..7918b6c5 100644
 +		return tpm2_log_alg_active(alg);
  
 -/**
-- * Checks whether a PCR banks corresponding to a hash algorithm is active.
+- * Checks whether a PCR bank corresponding to a hash algorithm is active.
 - */
 -static inline bool tpm_log_alg_active(enum vb2_hash_algorithm alg)
 -{
@@ -227,7 +227,7 @@ index 1b9618c0..0c42b9dc 100644
 +{
 +	const struct tcg_efi_spec_id_event *hdr = &tclt->header;
 +
-+	int i;
++	uint32_t i;
 +	for (i = 0; i < le32toh(hdr->num_of_algorithms); ++i) {
 +		if (hdr->digest_sizes[i].alg_id == htole16(alg_id))
 +			return true;
@@ -239,7 +239,7 @@ index 1b9618c0..0c42b9dc 100644
  /* Assumes tclt->header.num_of_algorithms is already set to its final value. */
  static struct tpm_2_log_bottom *get_log_bottom(const struct tpm_2_log_table *tclt)
  {
-@@ -47,6 +86,78 @@ static struct tpm_2_log_bottom *get_log_bottom(const struct tpm_2_log_table *tcl
+@@ -47,6 +86,89 @@ static struct tpm_2_log_bottom *get_log_bottom(const struct tpm_2_log_table *tcl
  	return (struct tpm_2_log_bottom *)p;
  }
  
@@ -247,6 +247,8 @@ index 1b9618c0..0c42b9dc 100644
 +static const struct pcr_banks_info *get_pcr_banks_info(void)
 +{
 +	static bool initialized;
++	static bool tlcl_warned;
++	static bool pcr_warned;
 +	static struct pcr_banks_info info;
 +
 +	if (initialized)
@@ -259,7 +261,7 @@ index 1b9618c0..0c42b9dc 100644
 +		info.is_active[i] = true;
 +	info.active_count = ENABLED_TPM_ALGS_NUM;
 +
-+	if (CONFIG(TPM_INIT_RAMSTAGE) && !ENV_RAMSTAGE && !ENV_POSTCAR && !ENV_PAYLOAD_LOADER) {
++	if (CONFIG(TPM_INIT_RAMSTAGE) && !ENV_RAMSTAGE && !ENV_PAYLOAD_LOADER) {
 +		/* TPM initialization is postponed until ramstage, no use poking it. */
 +		initialized = true;
 +		return &info;
@@ -267,14 +269,20 @@ index 1b9618c0..0c42b9dc 100644
 +
 +	tpm_result_t rc = tlcl_lib_init();
 +	if (rc != TPM_SUCCESS) {
-+		printk(BIOS_WARNING, "TPM LOG: failed to initialize TLCL: %d\n", rc);
++		if (!tlcl_warned) {
++			printk(BIOS_WARNING, "TPM LOG: failed to initialize TLCL: %#x\n", rc);
++			tlcl_warned = true;
++		}
 +		return &info;
 +	}
 +
 +	TPML_PCR_SELECTION pcrs;
 +	rc = tlcl2_get_capability_pcrs(&pcrs);
 +	if (rc != TPM_SUCCESS) {
-+		printk(BIOS_WARNING, "TPM LOG: failed to query PCR capabilities: %d\n", rc);
++		if (!pcr_warned) {
++			printk(BIOS_WARNING, "TPM LOG: failed to query PCR capabilities: %#x\n", rc);
++			pcr_warned = true;
++		}
 +		return &info;
 +	}
 +
@@ -305,20 +313,23 @@ index 1b9618c0..0c42b9dc 100644
 +		}
 +
 +		bool is_active = !is_all_zeroes(selection->pcrSelect, selection->sizeofSelect);
-+		if (is_active) {
++		if (is_active && !info.is_active[alg_index]) {
 +			info.is_active[alg_index] = true;
 +			++info.active_count;
 +		}
 +	}
 +
++	if (info.active_count == 0)
++		printk(BIOS_ERR, "TPM LOG: no active PCR banks match compiled-in hash algorithms\n");
++
 +	initialized = true;
 +	return &info;
 +}
 +
- static uint16_t get_log_footprint(const struct tpm_2_log_table *tclt)
+ static size_t get_log_footprint(const struct tpm_2_log_table *tclt)
  {
  	return sizeof(*tclt) +
-@@ -62,7 +173,9 @@ void *tpm2_log_cbmem_init(void)
+@@ -62,7 +184,9 @@ void *tpm2_log_cbmem_init(void)
  		return tclt;
  
  	if (ENV_HAS_CBMEM) {
@@ -328,7 +339,7 @@ index 1b9618c0..0c42b9dc 100644
  		struct tpm_2_log_bottom *bottom;
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
-@@ -73,12 +186,14 @@ void *tpm2_log_cbmem_init(void)
+@@ -73,12 +197,14 @@ void *tpm2_log_cbmem_init(void)
  		if (!tclt)
  			return NULL;
  
@@ -344,7 +355,7 @@ index 1b9618c0..0c42b9dc 100644
  					  1 +
  					  TPM_20_VENDOR_INFO_SIZE);
  		strcpy((char *)hdr->signature, TPM_20_SPEC_ID_EVENT_SIGNATURE);
-@@ -88,9 +203,17 @@ void *tpm2_log_cbmem_init(void)
+@@ -88,9 +214,17 @@ void *tpm2_log_cbmem_init(void)
  		hdr->spec_errata = 0x00;
  		hdr->uintn_size = 0x02; // 64-bit UINT
  
@@ -365,7 +376,7 @@ index 1b9618c0..0c42b9dc 100644
  
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
-@@ -197,6 +320,15 @@ void tpm2_log_dump(void)
+@@ -201,6 +335,15 @@ void tpm2_log_dump(void)
  	printk(BIOS_INFO, "\n");
  }
  
@@ -381,7 +392,7 @@ index 1b9618c0..0c42b9dc 100644
  /* The function assumes output buffer has enough space for the new event. */
  static void write_log_event(struct obuf *ob,
  			    const void *data,
-@@ -330,7 +462,7 @@ void tpm2_preram_log_clear(void)
+@@ -358,7 +501,7 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
@@ -390,7 +401,7 @@ index 1b9618c0..0c42b9dc 100644
  
  	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
  	bottom->num_entries = 0;
-@@ -354,3 +486,125 @@ void tpm2_log_copy_entries(const void *from, void *to)
+@@ -382,3 +525,145 @@ void tpm2_log_copy_entries(const void *from, void *to)
  	to_bottom->num_entries = from_bottom->num_entries;
  	to_bottom->next_offset = from_bottom->next_offset;
  }
@@ -417,19 +428,36 @@ index 1b9618c0..0c42b9dc 100644
 +	}
 +
 +	struct tcg_efi_spec_id_event *hdr = &tclt->header;
-+	const int old_alg_count = le32toh(hdr->num_of_algorithms);
++	const uint32_t old_alg_count = le32toh(hdr->num_of_algorithms);
++	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
++	const struct tpm_2_log_bottom old_bottom = *bottom;
++	const uint16_t old_next = le16toh(old_bottom.next_offset);
++	const uint16_t old_max = le16toh(old_bottom.max_offset);
 +
-+	/* Filter-out unsupported digest algorithms in place. */
-+	int i;
-+	int new_alg_count = 0;
++	if (old_next > old_max) {
++		printk(BIOS_WARNING, "TPM LOG: corrupt log offsets (%u > %u), leaving as is\n",
++		       old_next, old_max);
++		return;
++	}
++
++	/* Collect active digest algorithms before mutating the header. */
++	struct tpm_digest_sizes new_digest_sizes[ENABLED_TPM_ALGS_NUM];
++	uint32_t i;
++	uint32_t new_alg_count = 0;
 +	for (i = 0; i < old_alg_count; ++i) {
 +		uint16_t alg_id = le16toh(hdr->digest_sizes[i].alg_id);
-+		if (tpm2_log_alg_active(tpm2_alg_to_vb2_hash(alg_id)))
-+			hdr->digest_sizes[new_alg_count++] = hdr->digest_sizes[i];
++		if (tpm2_log_alg_active(tpm2_alg_to_vb2_hash(alg_id))) {
++			if (new_alg_count >= ARRAY_SIZE(new_digest_sizes)) {
++				printk(BIOS_WARNING,
++				       "TPM LOG: too many active digests, leaving as is\n");
++				return;
++			}
++			new_digest_sizes[new_alg_count++] = hdr->digest_sizes[i];
++		}
 +	}
 +
 +	if (new_alg_count == old_alg_count) {
-+		printk(BIOS_INFO, "TPM LOG: none of %d digests were filtered\n", old_alg_count);
++		printk(BIOS_INFO, "TPM LOG: none of %u digests were filtered\n", old_alg_count);
 +		return;
 +	}
 +
@@ -438,22 +466,27 @@ index 1b9618c0..0c42b9dc 100644
 +		return;
 +	}
 +
-+	printk(BIOS_INFO, "TPM LOG: filtering-out digests of inactive banks: %d -> %d\n",
++	size_t size_diff =
++		(old_alg_count - new_alg_count) * sizeof(tclt->header.digest_sizes[0]);
++	if (size_diff > UINT16_MAX - old_max || le32toh(hdr->event_size) < size_diff) {
++		printk(BIOS_WARNING, "TPM LOG: log header/offset overflow, leaving as is\n");
++		return;
++	}
++
++	printk(BIOS_INFO, "TPM LOG: filtering-out digests of inactive banks: %u -> %u\n",
 +	       old_alg_count, new_alg_count);
 +
 +	/*
 +	 * The following code excludes inactive hashes in place.  This allows using it in a
 +	 * bootblock which lacks dynamic memory allocation and avoid reserving memory for a
 +	 * temporary copy.  Updating in place is safe to do and success is guaranteed because
-+	 * the data is merely shifted.  The only possible concern is that obuf_write() uses
-+	 * memcpy() which per standard doesn't deal with overlapping ranges but that should be
-+	 * fine in this environment which has its own memcpy().
++	 * the data only shrinks and shifts toward the front of the buffer (surviving digests
++	 * are staged on the stack and event names are moved with memmove()).
 +	 *
 +	 * How the update is performed:
 +	 *  1. Remember current range of event data.
-+	 *  2. Unsupported digest algorithms inside log's header are already gone, merely need
-+	 *     to update their count.
-+	 *  3. Increase size of log's header (it got shorter).
++	 *  2. Write surviving digest algorithms and their count into the header.
++	 *  3. Decrease size of log's header (leaving more room for events).
 +	 *  4. Rediscover bottom part of the log (where vendor data is) whose location depends
 +	 *     on the number of digest algorithms.
 +	 *  5. Reinsert all log entries while skipping inactive banks.
@@ -461,35 +494,30 @@ index 1b9618c0..0c42b9dc 100644
 +	 *  7. Clear the remainder of the log.
 +	 */
 +
-+	/* Save original bottom part on the stack. */
-+	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
-+	const struct tpm_2_log_bottom old_bottom = *bottom;
-+
-+	/* Set up input buffer before bottom gets moved (updates to the header above don't
-+	   hurt anything). */
++	/* Set up input buffer before bottom gets moved. */
 +	struct ibuf ib;
-+	ibuf_init(&ib, bottom->events, le16toh(bottom->next_offset));
++	ibuf_init(&ib, bottom->events, old_next);
 +
-+	size_t size_diff =
-+		(old_alg_count - new_alg_count) * sizeof(tclt->header.digest_sizes[0]);
-+
++	for (i = 0; i < new_alg_count; ++i)
++		hdr->digest_sizes[i] = new_digest_sizes[i];
 +	hdr->num_of_algorithms = htole32(new_alg_count);
 +	hdr->event_size = htole32(le32toh(hdr->event_size) - size_diff);
 +
 +	/* Updating `hdr->num_of_algorithms` above shifted location of the bottom part. */
 +	bottom = get_log_bottom(tclt);
 +
++	const uint16_t new_max = old_max + size_diff;
 +	/* Set up output buffer at the new location. */
 +	struct obuf ob;
-+	obuf_init(&ob, bottom->events, le16toh(old_bottom.max_offset) + size_diff);
++	obuf_init(&ob, bottom->events, new_max);
 +
 +	uint16_t written_entries = 0;
-+	for (i = 0; i < le16toh(old_bottom.num_entries); ++i) {
++	for (i = 0; i < (uint32_t)le16toh(old_bottom.num_entries); ++i) {
 +		struct log_event ev;
 +		if (!read_log_event(&ib, &ev))
 +			break;
 +
-+		int j, k = 0;
++		uint32_t j, k = 0;
 +		struct tpm_digest digests[ENABLED_TPM_ALGS_NUM + 1];
 +		struct vb2_hash digest_buf[ENABLED_TPM_ALGS_NUM];
 +		for (j = 0; j < ev.digest_count; ++j) {
@@ -502,19 +530,22 @@ index 1b9618c0..0c42b9dc 100644
 +				k++;
 +			}
 +		}
++		if (k == 0)
++			continue;
 +		digests[k].hash_type = VB2_HASH_INVALID;
 +
 +		write_log_event(&ob, ev.name, ev.name_len, ev.pcr, ev.event_type, digests);
 +		written_entries++;
 +	}
 +
++	const size_t written = obuf_nr_written(&ob);
 +	*bottom = old_bottom;
 +	bottom->num_entries = htole16(written_entries);
-+	bottom->max_offset = htole16(le16toh(old_bottom.max_offset) + size_diff);
-+	bottom->next_offset = htole16(obuf_nr_written(&ob));
++	bottom->max_offset = htole16(new_max);
++	bottom->next_offset = htole16(written);
 +
-+	memset(&bottom->events[obuf_nr_written(&ob)], 0,
-+	       le16toh(bottom->max_offset) - obuf_nr_written(&ob));
++	if (written < new_max)
++		memset(&bottom->events[written], 0, new_max - written);
 +}
 diff --git a/src/security/tpm/tspi/logs.h b/src/security/tpm/tspi/logs.h
 index 6085100d..7ba71ab7 100644

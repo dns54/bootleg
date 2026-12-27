@@ -15,19 +15,20 @@ Change-Id: I833d6692b98376314c10e15f286be66056fc5fdf
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/6e378a54c1c1cbde926a698f0f940cfa4db6847c
+[Deividas Nastajus: validate pcrs/assignedPCR bounds and zero *pcrs before filling]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tss/tcg-2.0/tss.c          | 34 ++++++++++++++++++
- src/security/tpm/tss2.h                     | 15 ++++++++
- src/vendorcode/eltan/security/mboot/mboot.c | 40 +--------------------
- src/vendorcode/eltan/security/mboot/mboot.h |  2 --
- 4 files changed, 50 insertions(+), 41 deletions(-)
+ src/security/tpm/tss/tcg-2.0/tss.c          |   42 ++++++++++++++++++++++++++++++++++++++++
+ src/security/tpm/tss2.h                     |   17 +++++++++++++++++
+ src/vendorcode/eltan/security/mboot/mboot.c |   40 +---------------------------------------
+ src/vendorcode/eltan/security/mboot/mboot.h |    2 --
+ 4 files changed, 60 insertions(+), 41 deletions(-)
 
 diff --git a/src/security/tpm/tss/tcg-2.0/tss.c b/src/security/tpm/tss/tcg-2.0/tss.c
 index 311014f0..1bb158c4 100644
 --- a/src/security/tpm/tss/tcg-2.0/tss.c
 +++ b/src/security/tpm/tss/tcg-2.0/tss.c
-@@ -467,3 +467,37 @@ tpm_result_t tlcl2_get_capability(TPM_CAP capability, uint32_t property,
+@@ -467,3 +467,45 @@ tpm_result_t tlcl2_get_capability(TPM_CAP capability, uint32_t property,
  	memcpy(capability_data, &response->gc.cd, sizeof(TPMS_CAPABILITY_DATA));
  	return TPM_SUCCESS;
  }
@@ -38,6 +39,9 @@ index 311014f0..1bb158c4 100644
 +	tpm_result_t rc;
 +	uint32_t index;
 +
++	if (!pcrs)
++		return TPM_CB_INVALID_ARG;
++
 +	rc = tlcl2_get_capability(TPM_CAP_PCRS, 0, 1, &TpmCap);
 +	if (rc != TPM_SUCCESS)
 +		return rc;
@@ -45,13 +49,18 @@ index 311014f0..1bb158c4 100644
 +	if (TpmCap.data.assignedPCR.count > ARRAY_SIZE(pcrs->pcrSelections))
 +		return TPM_CB_FAIL;
 +
++	for (index = 0; index < TpmCap.data.assignedPCR.count; index++) {
++		if (TpmCap.data.assignedPCR.pcrSelections[index].sizeofSelect >
++		    sizeof(pcrs->pcrSelections[index].pcrSelect))
++			return TPM_CB_FAIL;
++	}
++
++	memset(pcrs, 0, sizeof(*pcrs));
 +	pcrs->count = TpmCap.data.assignedPCR.count;
 +	printk(BIOS_DEBUG, "%s(): pcrs->count = %u\n", __func__, pcrs->count);
 +
 +	for (index = 0; index < pcrs->count; index++) {
 +		uint8_t sizeof_select = TpmCap.data.assignedPCR.pcrSelections[index].sizeofSelect;
-+		if (sizeof_select > sizeof(pcrs->pcrSelections[index].pcrSelect))
-+			return TPM_CB_FAIL;
 +
 +		pcrs->pcrSelections[index].hash =
 +			TpmCap.data.assignedPCR.pcrSelections[index].hash;
@@ -69,7 +78,7 @@ diff --git a/src/security/tpm/tss2.h b/src/security/tpm/tss2.h
 index 16ccf5db..8fa47500 100644
 --- a/src/security/tpm/tss2.h
 +++ b/src/security/tpm/tss2.h
-@@ -35,6 +35,21 @@ tpm_result_t tlcl2_get_capability(TPM_CAP capability, uint32_t property,
+@@ -35,6 +35,23 @@ tpm_result_t tlcl2_get_capability(TPM_CAP capability, uint32_t property,
  				  uint32_t property_count,
  				  TPMS_CAPABILITY_DATA *capability_data);
  
@@ -84,7 +93,9 @@ index 16ccf5db..8fa47500 100644
 + * @param[out] pcrs		The Pcr Selection
 + *
 + * @retval TPM_SUCCESS		Operation completed successfully.
++ * @retval TPM_CB_INVALID_ARG	The pcrs argument was NULL.
 + * @retval TPM_IOERROR		The command was unsuccessful.
++ * @retval TPM_CB_FAIL		The TPM returned an out-of-bounds PCR selection.
 + */
 +tpm_result_t tlcl2_get_capability_pcrs(TPML_PCR_SELECTION *pcrs);
 +

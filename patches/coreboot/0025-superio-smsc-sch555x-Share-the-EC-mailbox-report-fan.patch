@@ -26,23 +26,23 @@ the AML method owns it while the OS runs.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/mainboard/dell/optiplex_9020/Makefile.mk  |   3 +-
- src/mainboard/dell/optiplex_9020/bootblock.c  |   7 +-
- src/mainboard/dell/optiplex_9020/dsdt.asl     |   2 +
- src/mainboard/dell/optiplex_9020/mainboard.c  |  36 +++---
- src/mainboard/dell/optiplex_9020/sch5555_ec.c |  54 ---------
- src/mainboard/dell/optiplex_9020/sch5555_ec.h |  10 --
- .../dell/sklkbl_desktops/Makefile.mk          |   2 -
- .../dell/sklkbl_desktops/bootblock.c          |  21 ++--
- src/mainboard/dell/sklkbl_desktops/dsdt.asl   |   2 +
- src/mainboard/dell/sklkbl_desktops/ramstage.c |  18 +--
- .../dell/sklkbl_desktops/sch5555_ec.c         |  54 ---------
- .../dell/sklkbl_desktops/sch5555_ec.h         |  10 --
- src/superio/smsc/sch555x/Makefile.mk          |   4 +-
- src/superio/smsc/sch555x/acpi/fan.asl         | 104 ++++++++++++++++++
- src/superio/smsc/sch555x/ec.c                 |  93 ++++++++++++++++
- src/superio/smsc/sch555x/sch555x.h            |  14 +++
- 16 files changed, 258 insertions(+), 176 deletions(-)
+ src/mainboard/dell/optiplex_9020/Makefile.mk    |    3 +--
+ src/mainboard/dell/optiplex_9020/bootblock.c    |    7 +++----
+ src/mainboard/dell/optiplex_9020/dsdt.asl       |    2 ++
+ src/mainboard/dell/optiplex_9020/mainboard.c    |   36 ++++++++++++++++++------------------
+ src/mainboard/dell/optiplex_9020/sch5555_ec.c   |   54 ----------------------------------------
+ src/mainboard/dell/optiplex_9020/sch5555_ec.h   |   10 ----------
+ src/mainboard/dell/sklkbl_desktops/Makefile.mk  |    2 --
+ src/mainboard/dell/sklkbl_desktops/bootblock.c  |   21 ++++++++++-----------
+ src/mainboard/dell/sklkbl_desktops/dsdt.asl     |    2 ++
+ src/mainboard/dell/sklkbl_desktops/ramstage.c   |   18 +++++++++---------
+ src/mainboard/dell/sklkbl_desktops/sch5555_ec.c |   54 ----------------------------------------
+ src/mainboard/dell/sklkbl_desktops/sch5555_ec.h |   10 ----------
+ src/superio/smsc/sch555x/Makefile.mk            |    4 ++--
+ src/superio/smsc/sch555x/acpi/fan.asl           |  114 ++++++++++++++++++++++++++++++++++++++++
+ src/superio/smsc/sch555x/ec.c                   |  121 ++++++++++++++++++++++++++++++++++++++++
+ src/superio/smsc/sch555x/sch555x.h              |   14 ++++++++++++++
+ 16 files changed, 296 insertions(+), 176 deletions(-)
  delete mode 100644 src/mainboard/dell/optiplex_9020/sch5555_ec.c
  delete mode 100644 src/mainboard/dell/optiplex_9020/sch5555_ec.h
  delete mode 100644 src/mainboard/dell/sklkbl_desktops/sch5555_ec.c
@@ -495,7 +495,7 @@ new file mode 100644
 index 00000000000..6799c5bc3b3
 --- /dev/null
 +++ b/src/superio/smsc/sch555x/acpi/fan.asl
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,114 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +/* ACPI fan devices for the fans the SCH555x watches. The EC controls them; the OS reads the speed. */
@@ -544,6 +544,9 @@ index 00000000000..6799c5bc3b3
 +			Stall (5)
 +			Local0++
 +		}
++		If (!(SE2H & 1)) {
++			Return (0xffffffff)
++		}
 +		SADR = 0x8004
 +		Return (SDTB)
 +	}
@@ -552,7 +555,14 @@ index 00000000000..6799c5bc3b3
 +	Method (SHW2, 1, Serialized)
 +	{
 +		Local0 = SHWR (Arg0)
-+		Return (Local0 | (SHWR (Arg0 + 1) << 8))
++		If (Local0 > 0xff) {
++			Return (0xffffffff)
++		}
++		Local1 = SHWR (Arg0 + 1)
++		If (Local1 > 0xff) {
++			Return (0xffffffff)
++		}
++		Return (Local0 | (Local1 << 8))
 +	}
 +
 +/*
@@ -569,7 +579,7 @@ index 00000000000..6799c5bc3b3
 +		Method (_STA)							\
 +		{								\
 +			Local0 = SHW2 (0x62 + 2 * N)				\
-+			If ((Local0 == 0xffff) || (Local0 == 0)) {		\
++			If ((Local0 >= 0xffff) || (Local0 == 0)) {		\
 +				Return (0)					\
 +			}							\
 +			Return (0x0f)						\
@@ -588,7 +598,7 @@ index 00000000000..6799c5bc3b3
 +			Local1 = SHW2 (0x2c + 2 * N)				\
 +			If (Local1 == 0xffff) {					\
 +				Local0[2] = 0					\
-+			} ElseIf (Local1 != 0) {				\
++			} ElseIf ((Local1 != 0) && (Local1 < 0xffff)) {		\
 +				Local0[2] = 5400540 / Local1			\
 +			}							\
 +			Return (Local0)						\
@@ -605,17 +615,16 @@ new file mode 100644
 index 00000000000..fc5b48a517d
 --- /dev/null
 +++ b/src/superio/smsc/sch555x/ec.c
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,121 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#include <arch/io.h>
 +#include <console/console.h>
 +#include <delay.h>
-+#include <device/pnp_ops.h>
 +#include <types.h>
 +#include "sch555x.h"
 +
-+uint8_t sch555x_mbox_read(uint8_t addr1, uint16_t addr2)
++static int mbox_read_byte(uint8_t addr1, uint16_t addr2)
 +{
 +	// clear ec-to-host mailbox
 +	uint8_t tmp = inb(SCH555x_EMI_IOBASE + 1);
@@ -626,19 +635,34 @@ index 00000000000..fc5b48a517d
 +	outw((addr1 * 2) | 0x100, SCH555x_EMI_IOBASE + 4);
 +
 +	outw(4 | 0x8002, SCH555x_EMI_IOBASE + 2);
-+	outl(addr2 << 16, SCH555x_EMI_IOBASE + 4);
++	outl((uint32_t)addr2 << 16, SCH555x_EMI_IOBASE + 4);
 +
 +	// send message to ec
 +	outb(1, SCH555x_EMI_IOBASE);
 +
 +	// wait for ack
-+	for (size_t retry = 0; retry < 0xfff; ++retry)
-+		if (inb(SCH555x_EMI_IOBASE + 1) & 1)
++	bool ack = false;
++	for (size_t retry = 0; retry < 0xfff; ++retry) {
++		if (inb(SCH555x_EMI_IOBASE + 1) & 1) {
++			ack = true;
 +			break;
++		}
++	}
++	if (!ack) {
++		printk(BIOS_WARNING, "SCH555x: EC mailbox read timeout (bank %u, reg %#x)\n",
++		       addr1, addr2);
++		return -1;
++	}
 +
 +	// read result
 +	outw(4 | 0x8000, SCH555x_EMI_IOBASE + 2);
 +	return inb(SCH555x_EMI_IOBASE + 4);
++}
++
++uint8_t sch555x_mbox_read(uint8_t addr1, uint16_t addr2)
++{
++	int val = mbox_read_byte(addr1, addr2);
++	return val < 0 ? 0xff : (uint8_t)val;
 +}
 +
 +void sch555x_mbox_write(uint8_t addr1, uint16_t addr2, uint8_t val)
@@ -652,22 +676,34 @@ index 00000000000..fc5b48a517d
 +	outw((addr1 * 2) | 0x101, SCH555x_EMI_IOBASE + 4);
 +
 +	outw(4 | 0x8002, SCH555x_EMI_IOBASE + 2);
-+	outl(val | (addr2 << 16), SCH555x_EMI_IOBASE + 4);
++	outl(val | ((uint32_t)addr2 << 16), SCH555x_EMI_IOBASE + 4);
 +
 +	// send message to ec
 +	outb(1, SCH555x_EMI_IOBASE);
 +
 +	// wait for ack
-+	for (size_t retry = 0; retry < 0xfff; ++retry)
-+		if (inb(SCH555x_EMI_IOBASE + 1) & 1)
++	bool ack = false;
++	for (size_t retry = 0; retry < 0xfff; ++retry) {
++		if (inb(SCH555x_EMI_IOBASE + 1) & 1) {
++			ack = true;
 +			break;
++		}
++	}
++	if (!ack)
++		printk(BIOS_WARNING, "SCH555x: EC mailbox write timeout (bank %u, reg %#x)\n",
++		       addr1, addr2);
 +}
 +
 +static uint16_t hwm_read16(uint16_t reg)
 +{
 +	/* Reading the LSB latches the MSB */
-+	const uint8_t lsb = sch555x_mbox_read(1, reg);
-+	return lsb | sch555x_mbox_read(1, reg + 1) << 8;
++	const int lsb = mbox_read_byte(1, reg);
++	if (lsb < 0)
++		return 0xffff;
++	const int msb = mbox_read_byte(1, reg + 1);
++	if (msb < 0)
++		return 0xffff;
++	return (uint16_t)(lsb | (msb << 8));
 +}
 +
 +bool sch555x_fan_failure(void)
@@ -694,6 +730,8 @@ index 00000000000..fc5b48a517d
 +		} else if (count) {
 +			printk(BIOS_INFO, "SCH555x: fan %u at %u RPM\n", i + 1,
 +			       SCH555x_HWM_FAN_RPM / count);
++		} else {
++			printk(BIOS_DEBUG, "SCH555x: fan %u speed unavailable\n", i + 1);
 +		}
 +	}
 +

@@ -20,16 +20,23 @@ TPM_LOG_TPM1 is enabled.
 Upstream-Status: Pending
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/ce660455c1575b6f8a3a09524e9d0a129a5f9b13
+[Deividas Nastajus: also select TPM_HASH_SHA1 for TPM_LOG_TCG and drop redundant !TPM_LOG_TPM1 depends]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/Kconfig | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
+ src/security/tpm/Kconfig |    9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
 index ae6dbe7d..b216a7d2 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
-@@ -108,6 +108,7 @@ config TPM_LOG_TCG
+@@ -103,11 +103,13 @@ config TPM_LOG_CB
+ config TPM_LOG_TCG
+ 	bool "TPM 1.2 or TPM 2.0 format (matches detected TPM)"
+ 	depends on TPM1 && TPM2
++	select TPM_HASH_SHA1
+ 	help
+ 	  Automatically select TCG log format depending on which TPM is present.
  config TPM_LOG_TPM1
  	bool "TPM 1.2 format"
  	depends on TPM1 && !TPM2
@@ -37,7 +44,7 @@ index ae6dbe7d..b216a7d2 100644
  	help
  	  Log per TPM 1.2 specification.
  	  See "TCG PC Client Specific Implementation Specification for Conventional BIOS".
-@@ -120,18 +121,26 @@ config TPM_LOG_TPM2
+@@ -120,18 +122,23 @@ config TPM_LOG_TPM2
  
  endchoice
  
@@ -55,13 +62,10 @@ index ae6dbe7d..b216a7d2 100644
  config TPM_HASH_SHA256
  	bool "SHA256 PCR hashing"
  	default y if TPM2
-+	depends on !TPM_LOG_TPM1
  config TPM_HASH_SHA384
  	bool "SHA384 PCR hashing"
-+	depends on !TPM_LOG_TPM1
  config TPM_HASH_SHA512
  	bool "SHA512 PCR hashing"
-+	depends on !TPM_LOG_TPM1
  
  endif
  

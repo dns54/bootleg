@@ -15,8 +15,9 @@ SoCs read them in soc/intel/common/block/aspm, which this SoC doesn't
 use. Read them when filling the FSP-S root port settings. They apply to
 all root ports, with the devicetree values as the fallback. The option
 values use the same encoding as the devicetree enums (FSP value + 1).
-Clock PM can only turn CLKREQ support off, since boards set it per port
-depending on wiring.
+Clock PM turns CLKREQ support, ASPM and L1 substates off when disabled,
+matching the CFR dependency; it never enables CLKREQ support on its own
+since boards set it per port depending on wiring.
 
 SpeedStep (EIST), Turbo Boost and C-states, with the names and help
 texts of Dell's setup on the OptiPlex 3050 (both the Kaby Lake and the
@@ -50,12 +51,12 @@ stop Wake-on-LAN and USB wake, so the menu default is disabled.
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  src/soc/intel/skylake/acpi.c            |  6 +++-
- src/soc/intel/skylake/chip.c            | 20 +++++++++----
+ src/soc/intel/skylake/chip.c            | 25 ++++++++++++++----
  src/soc/intel/skylake/cpu.c             | 33 ++++++++++++++++++---
  src/soc/intel/skylake/include/soc/cfr.h | 39 +++++++++++++++++++++++++
  src/soc/intel/skylake/include/soc/pm.h  |  6 ++++
  src/soc/intel/skylake/pmc.c             | 17 +++++++++--
- 6 files changed, 108 insertions(+), 13 deletions(-)
+ 6 files changed, 113 insertions(+), 13 deletions(-)
 
 diff --git a/src/soc/intel/skylake/acpi.c b/src/soc/intel/skylake/acpi.c
 index 61c7946bc20..f1a8f697471 100644
@@ -92,7 +93,7 @@ diff --git a/src/soc/intel/skylake/chip.c b/src/soc/intel/skylake/chip.c
 index c84eb935b92..34dd2b9ce6c 100644
 --- a/src/soc/intel/skylake/chip.c
 +++ b/src/soc/intel/skylake/chip.c
-@@ -298,12 +298,18 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+@@ -298,12 +298,23 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
  	       sizeof(params->PcieRpLtrEnable));
  	memcpy(params->PcieRpHotPlug, config->PcieRpHotPlug,
  	       sizeof(params->PcieRpHotPlug));
@@ -103,19 +104,24 @@ index c84eb935b92..34dd2b9ce6c 100644
 -			params->PcieRpAspm[i] = config->pcie_rp_aspm[i] - 1;
 -		if (config->pcie_rp_l1substates[i])
 -			params->PcieRpL1Substates[i] = config->pcie_rp_l1substates[i] - 1;
-+		const unsigned int aspm = get_uint_option("pciexp_aspm", config->pcie_rp_aspm[i]);
-+		const unsigned int l1ss = get_uint_option("pciexp_l1ss",
-+							  config->pcie_rp_l1substates[i]);
-+		if (aspm)
-+			params->PcieRpAspm[i] = aspm - 1;
-+		if (l1ss)
-+			params->PcieRpL1Substates[i] = l1ss - 1;
-+		if (!clk_pm)
++		if (!clk_pm) {
 +			params->PcieRpClkReqSupport[i] = 0;
++			params->PcieRpAspm[i] = 0;
++			params->PcieRpL1Substates[i] = 0;
++		} else {
++			const unsigned int aspm = get_uint_option("pciexp_aspm",
++								  config->pcie_rp_aspm[i]);
++			const unsigned int l1ss = get_uint_option("pciexp_l1ss",
++								  config->pcie_rp_l1substates[i]);
++			if (aspm)
++				params->PcieRpAspm[i] = aspm - 1;
++			if (l1ss)
++				params->PcieRpL1Substates[i] = l1ss - 1;
++		}
  	}
  
  	/*
-@@ -483,8 +489,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+@@ -483,8 +494,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
  	/* Enable PMC XRAM read */
  	tconfig->PchPmPmcReadDisable = config->PchPmPmcReadDisable;
  

@@ -37,16 +37,17 @@ Upstream-Status: Inappropriate [Dasharo downstream]
 Change-Id: I223f10233507f5bfbef9f684a59df443e89ca3d2
 Signed-off-by: Michał Kopeć <michal.kopec@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/564c563574bfe0b19d555f185baf73d0d47c1b9f
+[Deividas Nastajus: added tpm2_log_header_valid(), empty-log realignment and digest/header checks in add_log_table_entry(), and pre-access region bounds guards for _tpm_log]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tspi/log-tpm2.c | 80 ++++++++++++++++++++++++--------
- 1 file changed, 60 insertions(+), 20 deletions(-)
+ src/security/tpm/tspi/log-tpm2.c |  232 ++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 199 insertions(+), 33 deletions(-)
 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
 index 0c42b9dc..f2fdce96 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
-@@ -166,6 +166,25 @@ static uint16_t get_log_footprint(const struct tpm_2_log_table *tclt)
+@@ -177,6 +177,43 @@ static size_t get_log_footprint(const struct tpm_2_log_table *tclt)
  		le16toh(get_log_bottom(tclt)->next_offset);
  }
  
@@ -54,35 +55,86 @@ index 0c42b9dc..f2fdce96 100644
 +static void fill_digest_sizes(struct tcg_efi_spec_id_event *hdr,
 +			      const struct pcr_banks_info *info)
 +{
-+	int i, j;
++	int i;
++	size_t j;
 +
-+	hdr->num_of_algorithms = htole32(info->active_count);
-+	for (i = 0, j = -1; i < info->active_count; ++i) {
++	for (i = 0, j = 0; i < info->active_count; ++i) {
 +		/* Find the next active bank. */
-+		while (!info->is_active[++j])
-+			continue;
++		while (j < ENABLED_TPM_ALGS_NUM && !info->is_active[j])
++			++j;
++		if (j >= ENABLED_TPM_ALGS_NUM)
++			break;
 +
 +		hdr->digest_sizes[i].alg_id =
 +			htole16(tpm2_alg_from_vb2_hash(enabled_tpm_algs[j]));
 +		hdr->digest_sizes[i].digest_size =
 +			htole16(vb2_digest_size(enabled_tpm_algs[j]));
++		++j;
 +	}
++	hdr->num_of_algorithms = htole32(i);
++}
++
++static bool tpm2_log_header_valid(const struct tpm_2_log_table *tclt)
++{
++	if (!tclt)
++		return false;
++
++	uint32_t nalg = le32toh(tclt->header.num_of_algorithms);
++
++	return memcmp(tclt->header.signature,
++		      TPM_20_SPEC_ID_EVENT_SIGNATURE,
++		      sizeof(TPM_20_SPEC_ID_EVENT_SIGNATURE)) == 0 &&
++	       nalg > 0 && nalg <= ENABLED_TPM_ALGS_NUM &&
++	       le32toh(get_log_bottom(tclt)->magic) == TPM_20_LOG_VI_MAGIC;
 +}
 +
  void *tpm2_log_cbmem_init(void)
  {
  	static struct tpm_2_log_table *tclt;
-@@ -173,9 +192,7 @@ void *tpm2_log_cbmem_init(void)
+@@ -184,48 +221,74 @@ void *tpm2_log_cbmem_init(void)
  		return tclt;
  
  	if (ENV_HAS_CBMEM) {
 -		int i, j;
  		struct tcg_efi_spec_id_event *hdr;
 -		const struct pcr_banks_info *pcr_banks_info;
++		const struct pcr_banks_info *pcr_banks_info = NULL;
++		const struct tpm_2_log_table *preram = NULL;
  		struct tpm_2_log_bottom *bottom;
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
-@@ -186,35 +203,56 @@ void *tpm2_log_cbmem_init(void)
+ 		if (tclt)
+ 			return tclt;
+ 
++		/*
++		 * The CBMEM log is only created in the stage that creates CBMEM (where
++		 * the pre-RAM log buffer `_tpm_log` is also linked).  In that stage,
++		 * mirror a non-empty pre-RAM header's algorithm list so events copied in
++		 * by `recover_tpm_log()` parse consistently against this header.  Other
++		 * stages have already returned via `cbmem_find()` above.
++		 */
++		if (ENV_CREATES_CBMEM) {
++			const struct tpm_2_log_table *p =
++				(const struct tpm_2_log_table *)_tpm_log;
++			const size_t region_size = (size_t)(_etpm_log - _tpm_log);
++			if (region_size >= sizeof(*p)) {
++				const uint32_t nalg = le32toh(p->header.num_of_algorithms);
++				const size_t min_size = sizeof(*p) +
++					nalg * sizeof(p->header.digest_sizes[0]) +
++					sizeof(struct tpm_2_log_bottom);
++				if (nalg > 0 && nalg <= ENABLED_TPM_ALGS_NUM &&
++				    min_size <= region_size && tpm2_log_header_valid(p) &&
++				    le16toh(get_log_bottom(p)->next_offset) > 0)
++					preram = p;
++			}
++		}
++		if (!preram) {
++			pcr_banks_info = get_pcr_banks_info();
++			if (pcr_banks_info->active_count == 0)
++				return NULL;
++		}
++
+ 		tclt = cbmem_add(CBMEM_ID_TPM2_TCG_LOG, TPM_LOG_SIZE);
  		if (!tclt)
  			return NULL;
  
@@ -114,37 +166,14 @@ index 0c42b9dc..f2fdce96 100644
 -				htole16(tpm2_alg_from_vb2_hash(enabled_tpm_algs[j]));
 -			hdr->digest_sizes[i].digest_size =
 -				htole16(vb2_digest_size(enabled_tpm_algs[j]));
-+		/*
-+		 * The CBMEM log is only created in the stage that creates CBMEM (where
-+		 * the pre-RAM log buffer `_tpm_log` is also linked).  In that stage,
-+		 * mirror the pre-RAM header's algorithm list so events copied in by
-+		 * `recover_tpm_log()` parse consistently against this header.  Other
-+		 * stages have already returned via `cbmem_find()` above.
-+		 */
-+		if (ENV_CREATES_CBMEM) {
-+			const struct tpm_2_log_table *preram =
-+				(const struct tpm_2_log_table *)_tpm_log;
-+			uint32_t preram_nalg =
-+				le32toh(preram->header.num_of_algorithms);
-+			bool preram_valid =
-+				memcmp(preram->header.signature,
-+				       TPM_20_SPEC_ID_EVENT_SIGNATURE,
-+				       sizeof(TPM_20_SPEC_ID_EVENT_SIGNATURE)) == 0 &&
-+				preram_nalg > 0 && preram_nalg <= ENABLED_TPM_ALGS_NUM &&
-+				le32toh(get_log_bottom(preram)->magic) == TPM_20_LOG_VI_MAGIC;
-+
-+			if (preram_valid) {
-+				uint32_t i;
-+				hdr->num_of_algorithms =
-+					preram->header.num_of_algorithms;
-+				for (i = 0; i < preram_nalg; ++i)
-+					hdr->digest_sizes[i] =
-+						preram->header.digest_sizes[i];
-+			} else {
-+				fill_digest_sizes(hdr, get_pcr_banks_info());
-+			}
++		if (preram) {
++			uint32_t preram_nalg = le32toh(preram->header.num_of_algorithms);
++			uint32_t i;
++			hdr->num_of_algorithms = preram->header.num_of_algorithms;
++			for (i = 0; i < preram_nalg; ++i)
++				hdr->digest_sizes[i] = preram->header.digest_sizes[i];
 +		} else {
-+			fill_digest_sizes(hdr, get_pcr_banks_info());
++			fill_digest_sizes(hdr, pcr_banks_info);
  		}
  
 +		hdr->event_size = htole32(28 +
@@ -156,16 +185,203 @@ index 0c42b9dc..f2fdce96 100644
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
  		bottom->reserved = 0;
-@@ -462,9 +500,11 @@ void tpm2_preram_log_clear(void)
+@@ -305,7 +368,7 @@ void tpm2_log_dump(void)
+ 	const struct tpm_2_log_bottom *bottom;
+ 
+ 	tclt = tpm_log_init();
+-	if (!tclt)
++	if (!tpm2_log_header_valid(tclt))
+ 		return;
+ 
+ 	bottom = get_log_bottom(tclt);
+@@ -391,17 +454,19 @@ static void add_log_table_entry(struct tpm_2_log_table *tclt,
+ 
+ 	size_t needed_size = 4 * sizeof(uint32_t) + data_len;
+ 	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i) {
++		uint16_t alg = tpm2_alg_from_vb2_hash(digests[i].hash_type);
+ 		size_t hash_size = vb2_digest_size(digests[i].hash_type);
+-		if (!digests[i].hash || hash_size == 0 ||
+-		    tpm2_alg_from_vb2_hash(digests[i].hash_type) == 0xFF) {
+-			printk(BIOS_WARNING, "TPM LOG: invalid digest in entry\n");
++		if (!digests[i].hash || hash_size == 0 || alg == 0xFF ||
++		    !supports_digest(tclt, alg)) {
++			printk(BIOS_WARNING, "TPM LOG: invalid or unsupported digest in entry\n");
+ 			return;
+ 		}
+ 		needed_size += sizeof(uint16_t) + hash_size;
+ 		count++;
+ 	}
+-	if (count == 0) {
+-		printk(BIOS_WARNING, "TPM LOG: no digests provided\n");
++	if (count == 0 || count != le32toh(tclt->header.num_of_algorithms)) {
++		printk(BIOS_WARNING, "TPM LOG: digest count %zu != header %u\n",
++		       count, le32toh(tclt->header.num_of_algorithms));
+ 		return;
+ 	}
+ 
+@@ -430,6 +495,14 @@ void tpm2_log_add_table_entry(const char *name, uint32_t pcr, const struct tpm_d
+ 		printk(BIOS_WARNING, "TPM LOG: non-existent!\n");
+ 		return;
+ 	}
++
++	if (!tpm2_log_header_valid(tclt)) {
++		printk(BIOS_WARNING, "TPM LOG: invalid log header!\n");
++		return;
++	}
++
++	if (le16toh(get_log_bottom(tclt)->num_entries) == 0)
++		tpm2_log_align_with_tpm();
+ 
+ 	if (!name) {
+ 		printk(BIOS_WARNING, "TPM LOG: entry name not set\n");
+@@ -448,7 +521,7 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
+ 	struct tpm_2_log_bottom *bottom;
+ 
+ 	tclt = tpm_log_init();
+-	if (!tclt)
++	if (!tpm2_log_header_valid(tclt))
+ 		return 1;
+ 
+ 	bottom = get_log_bottom(tclt);
+@@ -480,6 +553,14 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
+ uint16_t tpm2_log_get_size(const void *log_table)
+ {
+ 	const struct tpm_2_log_table *tclt = log_table;
++	if (!tclt)
++		return 0;
++	/*
++	 * Return a sentinel above tpm2_preram_log_capacity() for a non-NULL
++	 * log with an invalid/uninitialized header so crtm.c clears or skips it.
++	 */
++	if (!tpm2_log_header_valid(tclt))
++		return UINT16_MAX;
+ 	return le16toh(get_log_bottom(tclt)->num_entries);
+ }
+ 
+@@ -501,27 +582,107 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
 -	tclt->header.num_of_algorithms = htole32(get_pcr_banks_info()->active_count);
++	const struct pcr_banks_info *info = get_pcr_banks_info();
++	const size_t region_size = (size_t)(_etpm_log - _tpm_log);
++	if (info->active_count <= 0) {
++		printk(BIOS_WARNING, "TPM LOG: no active banks for pre-RAM log\n");
++		return;
++	}
++	const size_t header_footprint = sizeof(*tclt) +
++		(size_t)info->active_count * sizeof(tclt->header.digest_sizes[0]) +
++		sizeof(struct tpm_2_log_bottom);
++	if (header_footprint > region_size) {
++		printk(BIOS_WARNING, "TPM LOG: pre-RAM region too small (%zu < %zu)\n",
++		       region_size, header_footprint);
++		return;
++	}
++	memset(&tclt->header, 0, sizeof(tclt->header));
 +	strcpy((char *)tclt->header.signature, TPM_20_SPEC_ID_EVENT_SIGNATURE);
-+	fill_digest_sizes(&tclt->header, get_pcr_banks_info());
++	fill_digest_sizes(&tclt->header, info);
++	tclt->header.event_size = htole32(28 +
++					  le32toh(tclt->header.num_of_algorithms) *
++						sizeof(tclt->header.digest_sizes[0]) +
++					  1 +
++					  TPM_20_VENDOR_INFO_SIZE);
  
  	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
++	memset(bottom, 0, sizeof(*bottom));
++	bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
 +	bottom->magic = htole32(TPM_20_LOG_VI_MAGIC);
  	bottom->num_entries = 0;
  	bottom->next_offset = 0;
- 	bottom->max_offset = htole16((_etpm_log - _tpm_log) - get_log_footprint(tclt));
+-	bottom->max_offset = htole16((_etpm_log - _tpm_log) - get_log_footprint(tclt));
++	const size_t footprint = get_log_footprint(tclt);
++	if (footprint >= region_size) {
++		bottom->max_offset = 0;
++	} else {
++		const size_t avail = region_size - footprint;
++		bottom->max_offset = htole16(avail > UINT16_MAX ? UINT16_MAX : (uint16_t)avail);
++	}
+ }
+ 
+ void tpm2_log_copy_entries(const void *from, void *to)
+ {
+-	const struct tpm_2_log_bottom *from_bottom = get_log_bottom(from);
+-	struct tpm_2_log_bottom *to_bottom = get_log_bottom(to);
++	const struct tpm_2_log_table *from_tbl = from;
++	const struct tpm_2_log_table *to_tbl = to;
+ 
+-	if (le16toh(from_bottom->next_offset) > le16toh(from_bottom->max_offset) ||
+-	    le16toh(to_bottom->max_offset) < le16toh(from_bottom->next_offset)) {
++	if (!from_tbl || !to_tbl) {
++		printk(BIOS_WARNING, "TPM LOG: invalid log pointer, not copying entries!\n");
++		return;
++	}
++
++	if (ENV_CREATES_CBMEM && from == (const void *)_tpm_log) {
++		const size_t region_size = (size_t)(_etpm_log - _tpm_log);
++		if (region_size < sizeof(*from_tbl)) {
++			printk(BIOS_WARNING, "TPM LOG: pre-RAM log region too small!\n");
++			return;
++		}
++		const uint32_t nalg = le32toh(from_tbl->header.num_of_algorithms);
++		const size_t min_size = sizeof(*from_tbl) +
++			nalg * sizeof(from_tbl->header.digest_sizes[0]) +
++			sizeof(struct tpm_2_log_bottom);
++		if (nalg == 0 || nalg > ENABLED_TPM_ALGS_NUM || min_size > region_size) {
++			printk(BIOS_WARNING, "TPM LOG: pre-RAM header exceeds region size!\n");
++			return;
++		}
++	}
++
++	if (!tpm2_log_header_valid(from_tbl) || !tpm2_log_header_valid(to_tbl)) {
++		printk(BIOS_WARNING, "TPM LOG: invalid log header, not copying entries!\n");
++		return;
++	}
++
++	const struct tpm_2_log_bottom *from_bottom = get_log_bottom(from_tbl);
++	const uint16_t next_offset = le16toh(from_bottom->next_offset);
++	if (next_offset == 0)
++		return;
++
++	if (from_tbl->header.num_of_algorithms != to_tbl->header.num_of_algorithms ||
++	    memcmp(from_tbl->header.digest_sizes, to_tbl->header.digest_sizes,
++		   le32toh(from_tbl->header.num_of_algorithms) *
++			   sizeof(from_tbl->header.digest_sizes[0])) != 0) {
++		printk(BIOS_WARNING, "TPM LOG: incompatible log headers, not copying entries!\n");
++		return;
++	}
++
++	struct tpm_2_log_bottom *to_bottom = get_log_bottom(to_tbl);
++	if (ENV_CREATES_CBMEM && from == (const void *)_tpm_log) {
++		size_t region_size = (size_t)(_etpm_log - _tpm_log);
++		size_t header_size = (size_t)((const uint8_t *)from_bottom->events -
++					      (const uint8_t *)from);
++		if (header_size > region_size || next_offset > region_size - header_size) {
++			printk(BIOS_WARNING, "TPM LOG: pre-RAM log exceeds region size!\n");
++			return;
++		}
++	}
++
++	if (next_offset > le16toh(from_bottom->max_offset) ||
++	    le16toh(to_bottom->max_offset) < next_offset) {
+ 		printk(BIOS_WARNING,
+ 		       "TPM LOG: not enough space at destination to copy event log entries!\n");
+ 		return;
+ 	}
+ 
+-	memcpy(to_bottom->events, from_bottom->events, le16toh(from_bottom->next_offset));
++	memcpy(to_bottom->events, from_bottom->events, next_offset);
+ 	to_bottom->num_entries = from_bottom->num_entries;
+ 	to_bottom->next_offset = from_bottom->next_offset;
+ }
+@@ -547,6 +708,11 @@ void tpm2_log_align_with_tpm(void)
+ 		return;
+ 	}
+ 
++	if (!tpm2_log_header_valid(tclt)) {
++		printk(BIOS_WARNING, "TPM LOG: can't adjust a log with an invalid header!\n");
++		return;
++	}
++
+ 	struct tcg_efi_spec_id_event *hdr = &tclt->header;
+ 	const uint32_t old_alg_count = le32toh(hdr->num_of_algorithms);
+ 	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);

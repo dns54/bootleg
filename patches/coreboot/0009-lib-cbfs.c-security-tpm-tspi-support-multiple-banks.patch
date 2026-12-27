@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 16 Dec 2025 01:02:48 +0200
-Subject: [PATCH 10/26] lib/cbfs.c,security/tpm/tspi: support multiple banks
+Subject: [PATCH 09/26] lib/cbfs.c,security/tpm/tspi: support multiple banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -17,11 +17,11 @@ Link: https://github.com/Dasharo/coreboot/commit/21c9942412e4029fe698a2920cd06f3
 [Deividas Nastajus: tpm_measure_region() rewritten by hand; tpm_make_digests() from Dasharo's 6878f83c77]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/lib/cbfs.c               | 21 +++-----
- src/security/tpm/tspi.h      | 48 ++++++++++++++++++
- src/security/tpm/tspi/crtm.c | 16 +++---
- src/security/tpm/tspi/crtm.h |  6 ++-
- src/security/tpm/tspi/tspi.c | 94 +++++++++++++++++++++++++-----------
+ src/lib/cbfs.c               |   21 ++++++---------------
+ src/security/tpm/tspi.h      |   48 ++++++++++++++++++++++++++++++++++++++++
+ src/security/tpm/tspi/crtm.c |   16 +++++++++-------
+ src/security/tpm/tspi/crtm.h |    6 ++++--
+ src/security/tpm/tspi/tspi.c |   94 ++++++++++++++++++++++++++++------------
  5 files changed, 132 insertions(+), 53 deletions(-)
 
 diff --git a/src/lib/cbfs.c b/src/lib/cbfs.c
@@ -65,7 +65,7 @@ index b570b995002..4d09aa72a0e 100644
  }
  
 +/**
-+ * Checks whether a PCR banks corresponding to a hash algorithm is active.
++ * Checks whether a PCR bank corresponding to a hash algorithm is active.
 + */
 +static inline bool tpm_log_alg_active(enum vb2_hash_algorithm alg)
 +{
@@ -145,7 +145,7 @@ index 3e60bbd1166..450a8158e07 100644
 +	struct tpm_digests digests;
 +	if (!tpm_make_digests(buffer, size, hash_hint, &digests)) {
 +		printk(BIOS_ERR, "%s: failed to fill digests!\n", __func__);
-+		return TPM_FAIL;
++		return TPM_CB_HASH_ERROR;
 +	}
  
  	snprintf(tpm_log_metadata, TPM_CB_LOG_PCR_HASH_NAME, "CBFS: %s", name);
@@ -193,7 +193,7 @@ index 1725938bb3d..18ae00ea5fa 100644
 -	uint8_t digest[TPM_PCR_MAX_LEN], digest_len;
  	uint8_t buf[HASH_DATA_CHUNK_SIZE];
  	uint32_t offset;
-+	int i, j;
++	size_t i, j;
  	size_t len;
  	struct vb2_digest_context ctx;
 +	struct tpm_digests digests;
@@ -268,7 +268,7 @@ index 1725938bb3d..18ae00ea5fa 100644
 +bool tpm_make_digests(const void *buffer, size_t size, const struct vb2_hash *hash_hint,
 +		      struct tpm_digests *digests)
 +{
-+	int i, j;
++	size_t i, j;
 +	for (i = 0, j = 0; i < ENABLED_TPM_ALGS_NUM; ++i) {
 +		enum vb2_hash_algorithm alg = enabled_tpm_algs[i];
 +		if (!tpm_log_alg_active(alg))

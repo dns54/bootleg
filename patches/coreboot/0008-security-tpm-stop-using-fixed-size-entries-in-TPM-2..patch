@@ -23,13 +23,13 @@ Upstream-Status: Pending
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/57cc536cd0f84211a6df671a77fde0fc27e3a762
-[Deividas Nastajus: added tpm2_alg_to_vb2_hash() to logs.h, from Dasharo's 736ddd903d75; tpm2_log_startup_locality() left out, nothing calls it]
+[Deividas Nastajus: added tpm2_alg_to_vb2_hash() to logs.h, from Dasharo's 736ddd903d75; tpm2_log_startup_locality() left out, nothing calls it; hardened offset/size/digest validation and use memmove() in write_log_event()]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tpm2_log_serialized.h |  64 ++---
- src/security/tpm/tspi/log-tpm2.c       | 318 ++++++++++++++++++-------
- src/security/tpm/tspi/logs.h           |  17 ++
- 3 files changed, 262 insertions(+), 137 deletions(-)
+ src/security/tpm/tpm2_log_serialized.h |   64 ++++++++++++----------------------------
+ src/security/tpm/tspi/log-tpm2.c       |  346 ++++++++++++++++++++++++++++++----------
+ src/security/tpm/tspi/logs.h           |   17 +++++++++++++++++
+ 3 files changed, 290 insertions(+), 137 deletions(-)
 
 diff --git a/src/security/tpm/tpm2_log_serialized.h b/src/security/tpm/tpm2_log_serialized.h
 index aaaf576e..cc655b4b 100644
@@ -160,7 +160,7 @@ index c6eefba7..1b9618c0 100644
 +	return (struct tpm_2_log_bottom *)p;
 +}
 +
-+static uint16_t get_log_footprint(const struct tpm_2_log_table *tclt)
++static size_t get_log_footprint(const struct tpm_2_log_table *tclt)
 +{
 +	return sizeof(*tclt) +
 +		le32toh(tclt->header.num_of_algorithms) * sizeof(tclt->header.digest_sizes[0]) +
@@ -178,7 +178,7 @@ index c6eefba7..1b9618c0 100644
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
  		if (tclt)
-@@ -47,138 +77,249 @@ void *tpm2_log_cbmem_init(void)
+@@ -47,138 +77,277 @@ void *tpm2_log_cbmem_init(void)
  		hdr = &tclt->header;
  
  		hdr->event_type = htole32(EV_NO_ACTION);
@@ -263,7 +263,8 @@ index c6eefba7..1b9618c0 100644
 +			    uint16_t *offset)
 +{
 +	const uint16_t next_offset = le16toh(bottom->next_offset);
-+	if (*offset >= next_offset)
++	const uint16_t max_offset = le16toh(bottom->max_offset);
++	if (next_offset > max_offset || *offset >= next_offset)
 +		return false;
 +
 +	struct ibuf ib;
@@ -302,7 +303,10 @@ index c6eefba7..1b9618c0 100644
 +		uint32_t i;
  
 -		printk(BIOS_INFO, " PCR-%u ", le32toh(tce->pcr));
-+		printk(BIOS_INFO, " PCR-%u [%s]:\n", ev.pcr, ev.name);
++		size_t name_len = ev.name_len;
++		if (name_len > 0 && ev.name[name_len - 1] == '\0')
++			name_len--;
++		printk(BIOS_INFO, " PCR-%u [%.*s]:\n", ev.pcr, (int)name_len, ev.name);
  
 -		for (j = 0; j < hash_size; j++)
 -			printk(BIOS_INFO, "%02x", tce->digest[j]);
@@ -363,7 +367,7 @@ index c6eefba7..1b9618c0 100644
 -		       vb2_get_hash_algorithm_name(digests[0].hash_type));
 +	obuf_write_le32(ob, data_len);
 +	void *dst = obuf_oob_fill(ob, data_len);
-+	if (dst != NULL)
++	if (dst != NULL && data_len > 0)
 +		memmove(dst, data, data_len);
 +}
 +
@@ -374,28 +378,47 @@ index c6eefba7..1b9618c0 100644
 +				uint32_t type,
 +				const struct tpm_digest *digests)
 +{
-+	int i;
++	size_t i;
++	size_t count = 0;
 +
-+	uint16_t needed_size = 4 * sizeof(uint32_t) + data_len;
-+	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i)
-+		needed_size += sizeof(uint16_t) + vb2_digest_size(digests[i].hash_type);
++	if (!digests) {
++		printk(BIOS_WARNING, "TPM LOG: no digests provided\n");
++		return;
++	}
++
++	size_t needed_size = 4 * sizeof(uint32_t) + data_len;
++	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i) {
++		size_t hash_size = vb2_digest_size(digests[i].hash_type);
++		if (!digests[i].hash || hash_size == 0 ||
++		    tpm2_alg_from_vb2_hash(digests[i].hash_type) == 0xFF) {
++			printk(BIOS_WARNING, "TPM LOG: invalid digest in entry\n");
++			return;
++		}
++		needed_size += sizeof(uint16_t) + hash_size;
++		count++;
++	}
++	if (count == 0) {
++		printk(BIOS_WARNING, "TPM LOG: no digests provided\n");
++		return;
++	}
 +
 +	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
-+	if (le16toh(bottom->next_offset) + needed_size > le16toh(bottom->max_offset)) {
-+		printk(BIOS_WARNING, "TPM LOG: log is full: %u/%u (need %u)\n",
-+		       le16toh(bottom->next_offset), le16toh(bottom->max_offset), needed_size);
++	const uint16_t next_offset = le16toh(bottom->next_offset);
++	const uint16_t max_offset = le16toh(bottom->max_offset);
++	if (next_offset > max_offset || needed_size > max_offset - next_offset) {
++		printk(BIOS_WARNING, "TPM LOG: log is full: %u/%u (need %zu)\n",
++		       next_offset, max_offset, needed_size);
  		return;
  	}
  
 -	if (digests[1].hash_type != VB2_HASH_INVALID) {
 -		printk(BIOS_WARNING, "TPM LOG: can't handle multiple banks\n");
 +	struct obuf ob;
-+	obuf_init(&ob, &bottom->events[le16toh(bottom->next_offset)],
-+		  le16toh(bottom->max_offset) - le16toh(bottom->next_offset));
++	obuf_init(&ob, &bottom->events[next_offset], max_offset - next_offset);
 +
 +	write_log_event(&ob, data, data_len, pcr, type, digests);
 +
-+	bottom->next_offset = htole16(le16toh(bottom->next_offset) + needed_size);
++	bottom->next_offset = htole16(next_offset + needed_size);
 +	bottom->num_entries = htole16(le16toh(bottom->num_entries) + 1);
 +}
 +
@@ -457,7 +480,7 @@ index c6eefba7..1b9618c0 100644
 +			continue;
 +		}
 +
-+		int i;
++		uint32_t i;
 +		for (i = 0; i < ev.digest_count; ++i)
 +			digests[i] = ev.digests[i];
 +		digests[ev.digest_count].hash_type = VB2_HASH_INVALID;
@@ -466,7 +489,8 @@ index c6eefba7..1b9618c0 100644
 -	digests[0].hash = tce->digest;
 -	digests[1].hash_type = VB2_HASH_INVALID;
 +		*pcr = ev.pcr;
-+		*event_name = ev.name;
++		*event_name = (ev.name_len > 0 && ev.name[ev.name_len - 1] == '\0') ?
++			      ev.name : "";
 +		return 0;
 +	}
  
@@ -487,12 +511,16 @@ index c6eefba7..1b9618c0 100644
  {
 -	return MIN((REGION_SIZE(tpm_log) - sizeof(struct tpm_2_log_table)) /
 -		   sizeof(struct tpm_2_log_entry), (size_t)MAX_TPM_LOG_ENTRIES);
-+	return (REGION_SIZE(tpm_log) - sizeof(struct tpm_2_log_table) -
-+		sizeof(struct tpm_2_log_bottom)) / (4 * sizeof(uint32_t));
++	const size_t overhead = sizeof(struct tpm_2_log_table) +
++				sizeof(struct tpm_2_log_bottom);
++	if (REGION_SIZE(tpm_log) <= overhead)
++		return 0;
++	const size_t cap = (REGION_SIZE(tpm_log) - overhead) / (4 * sizeof(uint32_t));
++	return cap >= UINT16_MAX ? UINT16_MAX - 1 : (uint16_t)cap;
  }
  
  void tpm2_preram_log_clear(void)
-@@ -186,37 +327,30 @@ void tpm2_preram_log_clear(void)
+@@ -186,37 +355,30 @@ void tpm2_preram_log_clear(void)
  	printk(BIOS_INFO, "TPM LOG: clearing the log\n");
  	/*
  	 * Pre-RAM log is only for internal use and isn't exported anywhere, hence it's header
