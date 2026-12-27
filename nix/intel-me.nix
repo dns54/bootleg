@@ -58,12 +58,12 @@ runCommand "me-${platform}${lib.optionalString (deguardDelta != null) "-${deguar
       else
         ''
           deguard ${donor.deguard} \
-            --delta ${deguard}/share/deguard/data/delta/${deguardDelta} \
+            --delta ${deguard}/share/deguard/data/delta/${lib.escapeShellArg deguardDelta} \
             --fake-fpfs ${deguard}/share/deguard/data/fpfs/zero \
             --input me.bin --output $out
         ''
     )
     + ''
-      echo "${sha512}  $out" | sha512sum -c
+      printf '%s  %s\n' ${lib.escapeShellArg sha512} "$out" | sha512sum -c
     ''
   )

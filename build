@@ -165,9 +165,18 @@ cmd_build() {
     run_container ro tty sh -c '
       set -eu
       target=$1; link=$2; shift 2
+      gcroot="/nix/var/nix/gcroots/bootleg/$link"
+      cleanup_gcroot() { rm -f "$gcroot" "$gcroot-"*; }
+      trap '\''cleanup_gcroot; exit 130'\'' INT
+      trap '\''cleanup_gcroot; exit 143'\'' TERM
       mkdir -p /nix/var/nix/gcroots/bootleg
-      rm -f "/nix/var/nix/gcroots/bootleg/$link" "/nix/var/nix/gcroots/bootleg/$link-"*
-      exec nix build --no-write-lock-file --out-link "/nix/var/nix/gcroots/bootleg/$link" ".#$target" "$@"
+      cleanup_gcroot
+      rc=0
+      nix build --no-write-lock-file --out-link "$gcroot" ".#$target" "$@" || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        cleanup_gcroot
+        exit "$rc"
+      fi
     ' _ "$target" "$link_name" "$@"
 
     tmp_tar="$tmp.tar"

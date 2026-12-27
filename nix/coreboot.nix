@@ -60,7 +60,9 @@ let
         $w/CryptoPkg/Library/MbedTlsLib/mbedtls/tests \
         $w/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli/tests
 
-      if grep -rlaZF '$FPT' . | xargs -0r grep -LIF '$FPT' | grep .; then
+      me_hits=$(grep -rlaZF '$FPT' . | xargs -0r grep -LIF '$FPT' || true)
+      if [ -n "$me_hits" ]; then
+        printf '%s\n' "$me_hits" >&2
         echo "Intel ME firmware in the source" >&2
         exit 1
       fi
