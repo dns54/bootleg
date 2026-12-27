@@ -37,16 +37,16 @@ default.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../Include/Library/CfrHelpersLib.h           |  16 +++
- .../Library/CfrHelpersLib/CfrHelpersLib.c     |  47 ++++++++
- .../Library/CfrHelpersLib/CfrHelpersLib.inf   |   3 +
- .../PlatformBootManager.c                     | 108 ++++++++++++++++++
- .../PlatformBootManager.h                     |   2 +
- .../PlatformBootManagerLib.inf                |   3 +
- UefiPayloadPkg/UefiPayloadPkg.dec             |   4 +
- UefiPayloadPkg/UefiPayloadPkg.dsc             |  13 +++
- UefiPayloadPkg/UefiPayloadPkg.fdf             |   6 +
- 9 files changed, 202 insertions(+)
+ UefiPayloadPkg/Include/Library/CfrHelpersLib.h                           |   16 ++++++++++++++++
+ UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.c                     |   52 ++++++++++++++++++++++++++++++++++++++++
+ UefiPayloadPkg/Library/CfrHelpersLib/CfrHelpersLib.inf                   |    3 +++
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c      |  108 ++++++++++++++++++++++++++++++++++++++++
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h      |    2 ++
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf |    3 +++
+ UefiPayloadPkg/UefiPayloadPkg.dec                                        |    4 ++++
+ UefiPayloadPkg/UefiPayloadPkg.dsc                                        |   13 +++++++++++++
+ UefiPayloadPkg/UefiPayloadPkg.fdf                                        |    6 ++++++
+ 9 files changed, 207 insertions(+)
 
 diff --git a/UefiPayloadPkg/Include/Library/CfrHelpersLib.h b/UefiPayloadPkg/Include/Library/CfrHelpersLib.h
 index e05268e3..a5d31121 100644
@@ -97,7 +97,7 @@ index f8f42718..8a937b34 100644
  /**
    CFR_VARBINARY records are variable-length, so they aren't formal fields.
    Implement this handling by returning the struct at this offset.
-@@ -168,3 +174,44 @@ CfrOptionGetDefaultValue (
+@@ -168,3 +174,49 @@ CfrOptionGetDefaultValue (
  
    return EFI_NOT_FOUND;
  }
@@ -123,17 +123,22 @@ index f8f42718..8a937b34 100644
 +  UINTN   Size;
 +  VOID    *DefaultValue;
 +
++  if (OptionName == NULL) {
++    return Default;
++  }
++
 +  if (!EFI_ERROR (AsciiStrToUnicodeStrS (OptionName, VariableName, ARRAY_SIZE (VariableName)))) {
 +    Value = 0;
 +    Size  = sizeof (Value);
-+    if (!EFI_ERROR (gRT->GetVariable (VariableName, &gEficorebootNvDataGuid, NULL, &Size, &Value))) {
++    if (!EFI_ERROR (gRT->GetVariable (VariableName, &gEficorebootNvDataGuid, NULL, &Size, &Value)) && (Size >= 1)) {
 +      return Value;
 +    }
 +  }
 +
-+  Size = 0;
++  DefaultValue = NULL;
++  Size         = 0;
 +  if (!EFI_ERROR (CfrOptionGetDefaultValue (NULL, OptionName, &DefaultValue, &Size)) &&
-+      (Size >= 1) && (Size <= sizeof (Value)))
++      (DefaultValue != NULL) && (Size >= 1) && (Size <= sizeof (Value)))
 +  {
 +    Value = 0;
 +    CopyMem (&Value, DefaultValue, Size);
@@ -205,7 +210,7 @@ index 7a9d7f07..db7eabc9 100644
 +  Count       = 0;
 +  for (Index = 0; Index < BootOptionsCount; Index++) {
 +    IsNetwork = FALSE;
-+    for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
++    for (Node = BootOptions[Index].FilePath; (Node != NULL) && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
 +      if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) &&
 +          ((DevicePathSubType (Node) == MSG_MAC_ADDR_DP) ||
 +           (DevicePathSubType (Node) == MSG_WIFI_DP) ||
@@ -268,11 +273,11 @@ index 7a9d7f07..db7eabc9 100644
 +  ASSERT_EFI_ERROR (Status);
 +
 +  //
-+  // The NIC drivers depend on this protocol: with the network stack off they don't load, so no
-+  // NIC gets the network stack or its setup pages. With it on, they load at the next dispatch
-+  // (EfiBootManagerConnectAll).
++  // The NIC drivers depend on this protocol: with the network stack off (or on a flash-update
++  // boot while SPI flash is unlocked) they don't load. Otherwise, they load at the next
++  // dispatch (EfiBootManagerConnectAll).
 +  //
-+  if (CfrOptionGetUint32 ("network_stack", FALSE) != 0) {
++  if ((GetBootModeHob () != BOOT_ON_FLASH_UPDATE) && (CfrOptionGetUint32 ("network_stack", FALSE) != 0)) {
 +    Status = gBS->InstallProtocolInterface (
 +                    &Handle,
 +                    &gUefiPayloadNetworkStackPolicyGuid,

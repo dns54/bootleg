@@ -11,12 +11,13 @@ cluster points to itself hangs the firmware in a loop that does no I/O
 as soon as the volume is mounted, for example when a USB stick is
 plugged in before boot.
 
-A chain can't have more clusters than the volume, so treat a longer
-one as corrupt, like the free and reserved cases.
+Detect cycles immediately with Floyd's tortoise-and-hare algorithm and
+also cap the walk at Volume->MaxCluster, treating looping or oversized
+chains as corrupt, like the free and reserved cases.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- FatPkg/EnhancedFatDxe/FileSpace.c | 27 +++++++++++++++++++++++++--
+ FatPkg/EnhancedFatDxe/FileSpace.c |   27 +++++++++++++++++++++++++--
  1 file changed, 25 insertions(+), 2 deletions(-)
 
 diff --git a/FatPkg/EnhancedFatDxe/FileSpace.c b/FatPkg/EnhancedFatDxe/FileSpace.c

@@ -21,13 +21,13 @@ it handles TPM 2.0 logs only.
 Link: https://github.com/Dasharo/edk2/commit/27b3afc03924cc029d175269025a3af2921dee9c
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- UefiPayloadPkg/Include/Library/BlParseLib.h   |  17 +++
- .../Library/CbParseLib/CbParseLib.c           |  21 +++
- .../Library/SblParseLib/SblParseLib.c         |  20 +++
- .../UefiPayloadEntry/UefiPayloadEntry.c       | 142 ++++++++++++++++++
- .../UefiPayloadEntry/UefiPayloadEntry.h       |   2 +
- .../UefiPayloadEntry/UefiPayloadEntry.inf     |   2 +
- 6 files changed, 204 insertions(+)
+ UefiPayloadPkg/Include/Library/BlParseLib.h          |   17 +++++++++++++++++
+ UefiPayloadPkg/Library/CbParseLib/CbParseLib.c       |   21 +++++++++++++++++++++
+ UefiPayloadPkg/Library/SblParseLib/SblParseLib.c     |   20 ++++++++++++++++++++
+ UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c   |  146 ++++++++++++++++++++++++++++++++++++++++
+ UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.h   |    2 ++
+ UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.inf |    2 ++
+ 6 files changed, 208 insertions(+)
 
 diff --git a/UefiPayloadPkg/Include/Library/BlParseLib.h b/UefiPayloadPkg/Include/Library/BlParseLib.h
 index 7313b55f..d7954c5e 100644
@@ -115,7 +115,7 @@ diff --git a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c b/UefiPayloadPkg
 index 55c23671..1b5abead 100644
 --- a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
 +++ b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
-@@ -334,6 +334,141 @@ MemInfoCallback (
+@@ -334,6 +334,145 @@ MemInfoCallback (
    return RETURN_SUCCESS;
  }
  
@@ -182,10 +182,14 @@ index 55c23671..1b5abead 100644
 +  UINTN                                  Remaining;
 +  UINT32                                 Index;
 +
++  if ((Log == NULL) || (Size < sizeof (*SpecIdHeader) + sizeof (*SpecId) + sizeof (UINT32))) {
++    DEBUG ((DEBUG_WARN, "%a: unknown TPM 2.0 log format, not importing it\n", __func__));
++    return;
++  }
++
 +  SpecIdHeader = Log;
 +  SpecId       = (CONST TCG_EfiSpecIDEventStruct *)(SpecIdHeader + 1);
-+  if ((Size < sizeof (*SpecIdHeader) + sizeof (*SpecId) + sizeof (UINT32)) ||
-+      (SpecIdHeader->EventType != EV_NO_ACTION) ||
++  if ((SpecIdHeader->EventType != EV_NO_ACTION) ||
 +      (SpecIdHeader->EventSize > Size - sizeof (*SpecIdHeader)) ||
 +      (CompareMem (SpecId->signature, TCG_EfiSpecIDEventStruct_SIGNATURE_03, sizeof (SpecId->signature)) != 0) ||
 +      (SpecId->specVersionMajor != 2) || (SpecId->specVersionMinor != 0))
@@ -228,25 +232,25 @@ index 55c23671..1b5abead 100644
 +    }
 +
 +    if ((Index != DigestCount) || (Remaining - DigestOffset < sizeof (UINT32))) {
-+      DEBUG ((DEBUG_WARN, "%a: malformed event digests at offset 0x%x\n", __func__, Offset));
++      DEBUG ((DEBUG_WARN, "%a: malformed event digests at offset 0x%Lx\n", __func__, (UINT64)Offset));
 +      break;
 +    }
 +
 +    EventDataSize = ReadUnaligned32 ((CONST UINT32 *)(Entry + DigestOffset));
 +    HeaderSize    = DigestOffset + sizeof (UINT32);
 +    if (EventDataSize > Remaining - HeaderSize) {
-+      DEBUG ((DEBUG_WARN, "%a: truncated event at offset 0x%x\n", __func__, Offset));
++      DEBUG ((DEBUG_WARN, "%a: truncated event at offset 0x%Lx\n", __func__, (UINT64)Offset));
 +      break;
 +    }
 +
 +    EntrySize = HeaderSize + EventDataSize;
 +    if (EntrySize > TCG_EVENT2_MAX_HOB_DATA_SIZE) {
-+      DEBUG ((DEBUG_WARN, "%a: event too large for HOB at offset 0x%x (0x%x)\n", __func__, Offset, EntrySize));
++      DEBUG ((DEBUG_WARN, "%a: event too large for HOB at offset 0x%Lx (0x%Lx)\n", __func__, (UINT64)Offset, (UINT64)EntrySize));
 +      break;
 +    }
 +
 +    if (BuildGuidDataHob (&gTcgEvent2EntryHobGuid, (VOID *)Entry, EntrySize) == NULL) {
-+      DEBUG ((DEBUG_WARN, "%a: failed to create event HOB at offset 0x%x\n", __func__, Offset));
++      DEBUG ((DEBUG_WARN, "%a: failed to create event HOB at offset 0x%Lx\n", __func__, (UINT64)Offset));
 +      break;
 +    }
 +
@@ -257,7 +261,7 @@ index 55c23671..1b5abead 100644
  /**
    It will build HOBs based on information from bootloaders.
  
-@@ -355,6 +490,8 @@ BuildHobFromBl (
+@@ -355,6 +494,8 @@ BuildHobFromBl (
    TCG_PHYSICAL_PRESENCE_INFO        *NewPhysicalPresenceInfo;
    BOOT_MEDIA_INFO                   BootMediaInfo;
    BOOT_MEDIA_INFO                   *NewBootMediaInfo;
@@ -266,7 +270,7 @@ index 55c23671..1b5abead 100644
    EFI_PEI_GRAPHICS_INFO_HOB         GfxInfo;
    EFI_PEI_GRAPHICS_INFO_HOB         *NewGfxInfo;
    EFI_PEI_GRAPHICS_DEVICE_INFO_HOB  GfxDeviceInfo;
-@@ -446,6 +583,11 @@ BuildHobFromBl (
+@@ -446,6 +587,11 @@ BuildHobFromBl (
      DEBUG ((DEBUG_INFO, "Created boot media info hob\n"));
    }
  

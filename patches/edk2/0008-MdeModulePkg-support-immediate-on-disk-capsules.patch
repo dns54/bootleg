@@ -12,13 +12,13 @@ Link: https://github.com/Dasharo/edk2/commit/b828f7bf3edd733ff3b696b6cbc48bdc94b
 [Deividas Nastajus: CapsuleLib.h hunks applied by hand (#pragma once); added the CoDGetAll rename from Dasharo's 2b93ded2ef24; dropped CoDPresent(), which nothing calls]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- MdeModulePkg/Include/Library/CapsuleLib.h     | 52 ++++++++++++++
- .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.c  | 32 +++++----
- .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.h  | 12 ----
- .../DxeCapsuleLibFmp/DxeCapsuleProcessLib.c   | 69 ++++++++++++++++++-
- .../CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf   |  1 +
- .../CapsuleRuntimeDxe/CapsuleService.c        |  9 ++-
- 6 files changed, 147 insertions(+), 28 deletions(-)
+ MdeModulePkg/Include/Library/CapsuleLib.h                      |   52 ++++++++++++++++++++++++++++++++++++++++
+ MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c          |   32 +++++++++++++++++++-------------
+ MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.h          |   12 ------------
+ MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c   |   73 +++++++++++++++++++++++++++++++++++++++-
+ MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf |    1 +
+ MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleService.c      |    9 ++++++++-
+ 6 files changed, 151 insertions(+), 28 deletions(-)
 
 diff --git a/MdeModulePkg/Include/Library/CapsuleLib.h b/MdeModulePkg/Include/Library/CapsuleLib.h
 index 1ff2227c..83137462 100644
@@ -71,7 +71,7 @@ index 1ff2227c..83137462 100644
 +  OUT IMAGE_INFO  **CapsulePtr,
 +  OUT UINTN       *CapsuleNum,
 +  OUT EFI_HANDLE  *FsHandle,
-+  OUT UINT16      *LoadOptionNumber
++  OUT UINT16      *LoadOptionNumber OPTIONAL
 +  );
 +
 +/**
@@ -232,7 +232,7 @@ diff --git a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c b/MdeM
 index 84e90aae..53b1610f 100644
 --- a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
 +++ b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
-@@ -233,11 +233,18 @@ InitCapsulePtr (
+@@ -233,11 +233,17 @@ InitCapsulePtr (
    UINTN                 CapsuleNameCapsuleTotalNumber;
    VOID                  **CapsuleNameCapsulePtr;
    EFI_PHYSICAL_ADDRESS  *CapsuleNameAddress;
@@ -240,7 +240,6 @@ index 84e90aae..53b1610f 100644
 +  UINTN                 CapsuleOnDiskNum;
 +  IMAGE_INFO            *CapsuleOnDiskBuf;
 +  EFI_HANDLE            EspFsHandle;
-+  UINT16                LoadOptionNumber;
  
    CapsuleNameNumber             = 0;
    CapsuleNameTotalNumber        = 0;
@@ -251,7 +250,7 @@ index 84e90aae..53b1610f 100644
  
    //
    // Find all capsule images from hob
-@@ -257,6 +264,34 @@ InitCapsulePtr (
+@@ -257,6 +263,37 @@ InitCapsulePtr (
      HobPointer.Raw = GET_NEXT_HOB (HobPointer);
    }
  
@@ -264,29 +263,32 @@ index 84e90aae..53b1610f 100644
 +    // Hard-coding MaxRetry to 3 as a sane default to not introduce parameters
 +    // up the call chain.  Maybe the value should have a PCD.
 +    //
-+    CapsuleOnDiskBuf = NULL;
-+    Status           = CoDGetAll (
-+                         /*MaxRetry=*/3,
-+                         &CapsuleOnDiskBuf,
-+                         &CapsuleOnDiskNum,
-+                         &EspFsHandle,
-+                         &LoadOptionNumber
-+                         );
-+    if (EFI_ERROR (Status) || CapsuleOnDiskBuf == NULL) {
++    Status = CoDGetAll (
++               /*MaxRetry=*/3,
++               &CapsuleOnDiskBuf,
++               &CapsuleOnDiskNum,
++               &EspFsHandle,
++               NULL
++               );
++    if (EFI_ERROR (Status) || (CapsuleOnDiskBuf == NULL)) {
 +      DEBUG ((DEBUG_WARN, "%a(): CoDGetAll Status: %r.\n", __func__, Status));
 +      // Don't return, this isn't a fatal error, just ensure no weird fails.
 +      CapsuleOnDiskNum = 0;
++      CapsuleOnDiskBuf = NULL;
++    } else if (CapsuleOnDiskNum == 0) {
++      CoDFreeImages (CapsuleOnDiskBuf, 0);
++      CapsuleOnDiskBuf = NULL;
 +    }
 +
 +    mCapsuleTotalNumber += CapsuleOnDiskNum;
 +
-+    DEBUG ((DEBUG_INFO, "%a(): loaded %d on-disk capsule(s)\n", __func__, CapsuleOnDiskNum));
++    DEBUG ((DEBUG_INFO, "%a(): loaded %Lu on-disk capsule(s)\n", __func__, (UINT64)CapsuleOnDiskNum));
 +  }
 +
    DEBUG ((DEBUG_INFO, "mCapsuleTotalNumber - 0x%x\n", mCapsuleTotalNumber));
  
    if (mCapsuleTotalNumber == 0) {
-@@ -270,12 +305,14 @@ InitCapsulePtr (
+@@ -270,12 +307,14 @@ InitCapsulePtr (
    if (mCapsulePtr == NULL) {
      DEBUG ((DEBUG_ERROR, "Allocate mCapsulePtr fail!\n"));
      mCapsuleTotalNumber = 0;
@@ -301,7 +303,7 @@ index 84e90aae..53b1610f 100644
      FreePool (mCapsulePtr);
      mCapsulePtr         = NULL;
      mCapsuleTotalNumber = 0;
-@@ -287,6 +324,7 @@ InitCapsulePtr (
+@@ -287,6 +326,7 @@ InitCapsulePtr (
    CapsuleNameCapsulePtr =  (VOID **)AllocateZeroPool (sizeof (VOID *) * CapsuleNameCapsuleTotalNumber);
    if (CapsuleNameCapsulePtr == NULL) {
      DEBUG ((DEBUG_ERROR, "Allocate CapsuleNameCapsulePtr fail!\n"));
@@ -309,7 +311,7 @@ index 84e90aae..53b1610f 100644
      FreePool (mCapsulePtr);
      FreePool (mCapsuleStatusArray);
      mCapsulePtr         = NULL;
-@@ -311,6 +349,10 @@ InitCapsulePtr (
+@@ -311,6 +351,10 @@ InitCapsulePtr (
      HobPointer.Raw = GET_NEXT_HOB (HobPointer);
    }
  
@@ -320,7 +322,7 @@ index 84e90aae..53b1610f 100644
    //
    // Find Capsule On Disk Names
    //
-@@ -321,10 +363,15 @@ InitCapsulePtr (
+@@ -321,10 +365,15 @@ InitCapsulePtr (
      }
    }
  
@@ -336,25 +338,27 @@ index 84e90aae..53b1610f 100644
        FreePool (mCapsulePtr);
        FreePool (mCapsuleStatusArray);
        FreePool (CapsuleNameCapsulePtr);
-@@ -346,6 +393,13 @@ InitCapsulePtr (
+@@ -346,6 +395,15 @@ InitCapsulePtr (
      mCapsuleNamePtr = NULL;
    }
  
 +  for (Index = 0; Index < CapsuleOnDiskNum; Index++) {
-+    FreePool (CapsuleOnDiskBuf[Index].FileInfo);
++    if (CapsuleOnDiskBuf[Index].FileInfo != NULL) {
++      FreePool (CapsuleOnDiskBuf[Index].FileInfo);
++    }
 +  }
-+  if (CapsuleOnDiskNum != 0) {
++  if (CapsuleOnDiskBuf != NULL) {
 +    FreePool (CapsuleOnDiskBuf);
 +  }
 +
    FreePool (CapsuleNameCapsulePtr);
  }
  
-@@ -517,9 +571,15 @@ ProcessTheseCapsules (
+@@ -517,9 +575,15 @@ ProcessTheseCapsules (
    BOOLEAN                   ResetRequired;
    CHAR16                    *CapsuleName;
  
-+  DEBUG ((DEBUG_ERROR, "%a(): Round #%d.\n", __func__, FirstRound ? 1 : 2));
++  DEBUG ((DEBUG_INFO, "%a(): Round #%d.\n", __func__, FirstRound ? 1 : 2));
 +
    REPORT_STATUS_CODE (EFI_PROGRESS_CODE, (EFI_SOFTWARE | PcdGet32 (PcdStatusCodeSubClassCapsule) | PcdGet32 (PcdCapsuleStatusCodeProcessCapsulesBegin)));
  
@@ -367,7 +371,7 @@ index 84e90aae..53b1610f 100644
      InitCapsulePtr ();
    }
  
-@@ -696,7 +756,12 @@ ProcessCapsules (
+@@ -696,7 +760,12 @@ ProcessCapsules (
      // Reboot System if and only if all capsule processed.
      // If not, defer reset to 2nd process.
      //
@@ -409,7 +413,7 @@ index f8047c23..46c66498 100644
 +    // if that gets invoked to submit an in-RAM capsule.
 +    //
 +    if (!IsPersistAcrossResetCapsuleSupported () &&
-+        !FixedPcdGetBool (PcdCapsuleOnDiskSupport)) {
++        !PcdGetBool (PcdCapsuleOnDiskSupport)) {
        return EFI_UNSUPPORTED;
      }
  

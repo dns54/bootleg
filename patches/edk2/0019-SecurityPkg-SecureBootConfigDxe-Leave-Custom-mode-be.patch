@@ -19,18 +19,19 @@ with its own certificate through SetVariable() until the next reset.
 Return to Standard mode at ReadyToBoot. The setup pages run before it
 (BDS doesn't signal ReadyToBoot for the boot manager menu) and keep
 their Custom mode for the whole visit, and nothing that is booted ever
-sees it. The variable is only written when it is set to Custom.
+sees it. The variable is only written when it is not confirmed to be
+Standard or absent.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../SecureBootConfigDriver.c                  | 65 +++++++++++++++++++
- 1 file changed, 65 insertions(+)
+ .../SecureBootConfigDxe/SecureBootConfigDriver.c   |   72 ++++++++++++++++++++
+ 1 file changed, 72 insertions(+)
 
 diff --git a/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigDriver.c b/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigDriver.c
 index 46ddcab0..79f83094 100644
 --- a/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigDriver.c
 +++ b/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigDriver.c
-@@ -7,6 +7,54 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+@@ -7,6 +7,59 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
  **/
  
  #include "SecureBootConfigImpl.h"
@@ -61,38 +62,44 @@ index 46ddcab0..79f83094 100644
 +  )
 +{
 +  EFI_STATUS  Status;
-+  UINT8       *SecureBootMode;
++  EFI_STATUS  SetStatus;
++  UINT8       SecureBootMode;
 +  UINTN       DataSize;
 +
-+  SecureBootMode = NULL;
-+  DataSize       = 0;
-+  Status         = GetVariable2 (EFI_CUSTOM_MODE_NAME, &gEfiCustomModeEnableGuid, (VOID **)&SecureBootMode, &DataSize);
-+  if (EFI_ERROR (Status) || (SecureBootMode == NULL)) {
++  DataSize = sizeof (SecureBootMode);
++  Status   = gRT->GetVariable (
++                    EFI_CUSTOM_MODE_NAME,
++                    &gEfiCustomModeEnableGuid,
++                    NULL,
++                    &DataSize,
++                    &SecureBootMode
++                    );
++  if ((Status == EFI_NOT_FOUND) ||
++      (!EFI_ERROR (Status) && (DataSize == sizeof (SecureBootMode)) &&
++       (SecureBootMode == STANDARD_SECURE_BOOT_MODE)))
++  {
 +    return;
 +  }
 +
-+  if ((DataSize == sizeof (UINT8)) && (*SecureBootMode == CUSTOM_SECURE_BOOT_MODE)) {
-+    if (EFI_ERROR (SetSecureBootMode (STANDARD_SECURE_BOOT_MODE))) {
-+      DEBUG ((DEBUG_ERROR, "SecureBootConfigDxe: Cannot leave Custom mode, resetting\n"));
-+      FreePool (SecureBootMode);
-+      gRT->ResetSystem (EfiResetCold, EFI_SECURITY_VIOLATION, 0, NULL);
-+      CpuDeadLoop ();
-+    }
++  SetStatus = SetSecureBootMode (STANDARD_SECURE_BOOT_MODE);
++  if (EFI_ERROR (SetStatus)) {
++    DEBUG ((DEBUG_ERROR, "SecureBootConfigDxe: Cannot leave Custom mode (read %r, write %r), resetting\n", Status, SetStatus));
++    gRT->ResetSystem (EfiResetCold, EFI_SECURITY_VIOLATION, 0, NULL);
++    CpuDeadLoop ();
 +  }
-+
-+  FreePool (SecureBootMode);
 +}
  
  /**
    The entry point for SecureBoot configuration driver.
-@@ -61,6 +109,14 @@ SecureBootConfigDriverEntryPoint (
+@@ -61,6 +114,15 @@ SecureBootConfigDriverEntryPoint (
      goto ErrorExit;
    }
  
 +  //
-+  // Leave Custom mode at TPL_NOTIFY so third-party ReadyToBoot callbacks cannot run in Custom mode.
++  // Leave Custom mode at TPL_CALLBACK (UEFI spec TPL limit for NV variable services).
++  // Because this driver dispatches before EndOfDxe, its callback runs before third-party ones.
 +  //
-+  Status = EfiCreateEventReadyToBootEx (TPL_NOTIFY, LeaveCustomModeOnReadyToBoot, NULL, &mReadyToBootEvent);
++  Status = EfiCreateEventReadyToBootEx (TPL_CALLBACK, LeaveCustomModeOnReadyToBoot, NULL, &mReadyToBootEvent);
 +  if (EFI_ERROR (Status)) {
 +    goto ErrorExit;
 +  }
@@ -100,7 +107,7 @@ index 46ddcab0..79f83094 100644
    //
    // Install private GUID.
    //
-@@ -78,6 +134,11 @@ SecureBootConfigDriverEntryPoint (
+@@ -78,6 +140,11 @@ SecureBootConfigDriverEntryPoint (
    return EFI_SUCCESS;
  
  ErrorExit:
@@ -112,12 +119,13 @@ index 46ddcab0..79f83094 100644
    if (PrivateData != NULL) {
      UninstallSecureBootConfigForm (PrivateData);
    }
-@@ -123,5 +184,9 @@ SecureBootConfigDriverUnload (
+@@ -123,5 +190,10 @@ SecureBootConfigDriverUnload (
  
    UninstallSecureBootConfigForm (PrivateData);
  
 +  if (mReadyToBootEvent != NULL) {
 +    gBS->CloseEvent (mReadyToBootEvent);
++    mReadyToBootEvent = NULL;
 +  }
 +
    return EFI_SUCCESS;

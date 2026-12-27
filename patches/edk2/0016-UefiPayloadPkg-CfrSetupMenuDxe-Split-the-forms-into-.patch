@@ -17,16 +17,16 @@ Option variables don't change, only where the options show up.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../CfrSetupMenuDxe/CfrSetupMenuDxe.inf       |   1 +
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c    |  51 ++++++--
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h    |  20 ++-
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c | 119 ++++++++++++++----
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c |   5 +-
- .../CfrSetupMenuDxe/SetupMenuNVDataStruc.h    |   5 +
- .../CfrSetupMenuDxe/SetupMenuStrings.uni      |   4 +
- .../CfrSetupMenuDxe/SystemFeaturesVfr.Vfr     |  31 +++++
- .../Include/Guid/CfrSetupMenuGuid.h           |   1 +
- 9 files changed, 201 insertions(+), 36 deletions(-)
+ UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf    |    1 +
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c            |   65 ++++++++++++++++++++++++++++++++++++------
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h            |   20 +++++++++++++++++++-
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c         |  119 ++++++++++++++++++++++++++++++++--------
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c         |    5 ++++-
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuNVDataStruc.h |    5 +++++
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuStrings.uni   |    4 ++++
+ UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr  |   31 +++++++++++++++++++++++++++++++
+ UefiPayloadPkg/Include/Guid/CfrSetupMenuGuid.h        |    1 +
+ 9 files changed, 215 insertions(+), 36 deletions(-)
  create mode 100644 UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr
 
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf b/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf
@@ -54,7 +54,7 @@ index 4c475315..7b3e2fb3 100644
  
    //
    // If the bootloader did not provide any CFR forms, do not register the menu.
-@@ -56,16 +58,39 @@ CfrSetupMenuEntryPoint (
+@@ -56,16 +58,51 @@ CfrSetupMenuEntryPoint (
    ASSERT_EFI_ERROR (Status);
  
    //
@@ -97,23 +97,37 @@ index 4c475315..7b3e2fb3 100644
 +    }
 +  }
 +
-+  if ((mSetupMenuPrivate.PlatformHiiHandle == NULL) && (mSetupMenuPrivate.FeaturesHiiHandle == NULL)) {
++  if ((PlatformForms || FeatureForms) &&
++      (mSetupMenuPrivate.PlatformHiiHandle == NULL) &&
++      (mSetupMenuPrivate.FeaturesHiiHandle == NULL))
++  {
++    gBS->UninstallMultipleProtocolInterfaces (
++           mSetupMenuPrivate.DriverHandle,
++           &gEfiDevicePathProtocolGuid,
++           &mSetupMenuHiiVendorDevicePath,
++           &gEfiHiiConfigAccessProtocolGuid,
++           &mSetupMenuPrivate.ConfigAccess,
++           NULL
++           );
++    mSetupMenuPrivate.DriverHandle = NULL;
 +    return EFI_OUT_OF_RESOURCES;
 +  }
  
    //
    // Insert runtime components from bootloader's CFR table.
-@@ -112,7 +137,13 @@ CfrSetupMenuUnload (
+@@ -112,7 +149,15 @@ CfrSetupMenuUnload (
    //
    // Remove our HII data
    //
 -  HiiRemovePackages (mSetupMenuPrivate.HiiHandle);
 +  if (mSetupMenuPrivate.PlatformHiiHandle != NULL) {
 +    HiiRemovePackages (mSetupMenuPrivate.PlatformHiiHandle);
++    mSetupMenuPrivate.PlatformHiiHandle = NULL;
 +  }
 +
 +  if (mSetupMenuPrivate.FeaturesHiiHandle != NULL) {
 +    HiiRemovePackages (mSetupMenuPrivate.FeaturesHiiHandle);
++    mSetupMenuPrivate.FeaturesHiiHandle = NULL;
 +  }
  
    CfrCleanupLockAtBoot ();

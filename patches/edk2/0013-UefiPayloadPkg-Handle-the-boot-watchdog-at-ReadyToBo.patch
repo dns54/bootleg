@@ -12,29 +12,33 @@ on coreboot's "watchdog" setup option at each ReadyToBoot:
 
 Loading the setup app (UiApp) or the boot manager menu halts the timer
 in either mode, so a user can take their time there. Launching the boot
-manager menu doesn't signal ReadyToBoot. On a capsule update boot the
-driver halts the timer right away, so a reset can't interrupt a flash
-write.
+manager menu doesn't signal ReadyToBoot. Wrapping gBS->StartImage tracks
+menu depth and direct menu-launched boot options so returning to a menu
+(whether on failure or clean exit) re-halts the timer without letting
+nested bootloader StartImage() calls halt it, while an RSC handler
+covers LoadImage failures before StartImage(); ExitBootServices cleans
+up both. On a capsule update boot the driver halts the timer right away,
+so a reset can't interrupt a flash write.
 
 It finds the timer through the SMBus controller's TCOBASE and does
 nothing if the timer isn't running.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../TcoWatchdogDxe/TcoWatchdogDxe.c           | 326 ++++++++++++++++++
- .../TcoWatchdogDxe/TcoWatchdogDxe.inf         |  47 +++
- UefiPayloadPkg/UefiPayloadPkg.dsc             |   1 +
- UefiPayloadPkg/UefiPayloadPkg.fdf             |   1 +
- 4 files changed, 375 insertions(+)
+ UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c   |  437 ++++++++++++++++++++++++++++++++++++++++
+ UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf |   48 ++++++++++++++++++++++++++++++++++++++++
+ UefiPayloadPkg/UefiPayloadPkg.dsc                |    1 +
+ UefiPayloadPkg/UefiPayloadPkg.fdf                |    1 +
+ 4 files changed, 487 insertions(+)
  create mode 100644 UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
  create mode 100644 UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
 
 diff --git a/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
 new file mode 100644
-index 00000000..342f0de2
+index 00000000..f265e274
 --- /dev/null
 +++ b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,437 @@
 +/** @file
 +  Handle the boot watchdog that coreboot arms in the Intel PCH TCO timer.
 +
@@ -49,6 +53,7 @@ index 00000000..342f0de2
 +#include <IndustryStandard/Pci.h>
 +#include <Protocol/LoadedImage.h>
 +#include <Protocol/ReportStatusCodeHandler.h>
++#include <Library/BaseLib.h>
 +#include <Library/BaseMemoryLib.h>
 +#include <Library/CfrHelpersLib.h>
 +#include <Library/DebugLib.h>
@@ -79,7 +84,9 @@ index 00000000..342f0de2
 +};
 +
 +STATIC UINT16                    mTcoBase;
-+STATIC BOOLEAN                   mInMenu;
++STATIC UINTN                     mMenuDepth;
++STATIC UINTN                     mBootDepth;
++STATIC EFI_IMAGE_START           mOrigStartImage;
 +STATIC VOID                      *mImageRegistration;
 +STATIC VOID                      *mRscRegistration;
 +STATIC EFI_RSC_HANDLER_PROTOCOL  *mRscHandler;
@@ -95,6 +102,113 @@ index 00000000..342f0de2
 +{
 +  IoOr16 (mTcoBase + TCO1_CNT, TCO1_TMR_HLT);
 +  DEBUG ((DEBUG_INFO, "TcoWatchdog: halted\n"));
++}
++
++/**
++  Return whether Handle is the setup (UiApp) or boot manager menu image.
++**/
++STATIC
++BOOLEAN
++IsMenuImage (
++  IN EFI_HANDLE  Handle
++  )
++{
++  EFI_LOADED_IMAGE_PROTOCOL  *Image;
++  EFI_DEVICE_PATH_PROTOCOL   *Node;
++  EFI_GUID                   *File;
++
++  if (EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiLoadedImageProtocolGuid, (VOID **)&Image)) ||
++      (Image->FilePath == NULL))
++  {
++    return FALSE;
++  }
++
++  for (Node = Image->FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
++    File = EfiGetNameGuidFromFwVolDevicePathNode (
++             (MEDIA_FW_VOL_FILEPATH_DEVICE_PATH *)Node
++             );
++    if ((File != NULL) &&
++        (CompareGuid (File, &mUiAppFile) || CompareGuid (File, PcdGetPtr (PcdBootManagerMenuFile))))
++    {
++      return TRUE;
++    }
++  }
++
++  return FALSE;
++}
++
++/**
++  Track Setup / Boot Manager Menu execution via StartImage so we know precisely when
++  we are inside a menu and re-halt the timer when any menu-launched boot option returns
++  (including clean EFI_SUCCESS exits such as UEFI Shell).
++**/
++STATIC
++EFI_STATUS
++EFIAPI
++OnStartImage (
++  IN  EFI_HANDLE  ImageHandle,
++  OUT UINTN       *ExitDataSize,
++  OUT CHAR16      **ExitData    OPTIONAL
++  )
++{
++  EFI_STATUS  Status;
++  BOOLEAN     IsMenu;
++  UINTN       PrevBootDepth;
++
++  IsMenu        = IsMenuImage (ImageHandle);
++  PrevBootDepth = 0;
++  if (IsMenu) {
++    PrevBootDepth = mBootDepth;
++    mBootDepth    = 0;
++    mMenuDepth++;
++    HaltWatchdog ();
++  } else if (mMenuDepth > 0) {
++    mBootDepth++;
++  }
++
++  Status = mOrigStartImage (ImageHandle, ExitDataSize, ExitData);
++
++  if (IsMenu) {
++    mBootDepth = PrevBootDepth;
++    if (mMenuDepth > 0) {
++      mMenuDepth--;
++    }
++  } else if (mMenuDepth > 0) {
++    if (mBootDepth > 0) {
++      mBootDepth--;
++    }
++
++    if (mBootDepth == 0) {
++      HaltWatchdog ();
++    }
++  }
++
++  return Status;
++}
++
++/**
++  Restore gBS->StartImage if our wrapper is still installed.
++**/
++STATIC
++VOID
++RestoreStartImage (
++  VOID
++  )
++{
++  EFI_TPL  OldTpl;
++
++  if (mOrigStartImage == NULL) {
++    return;
++  }
++
++  OldTpl = gBS->RaiseTPL (TPL_HIGH_LEVEL);
++  if (gBS->StartImage == OnStartImage) {
++    gBS->StartImage = mOrigStartImage;
++    gBS->Hdr.CRC32  = 0;
++    gBS->Hdr.CRC32  = CalculateCrc32 (&gBS->Hdr, gBS->Hdr.HeaderSize);
++    mOrigStartImage = NULL;
++  }
++  gBS->RestoreTPL (OldTpl);
 +}
 +
 +/**
@@ -117,18 +231,18 @@ index 00000000..342f0de2
 +  }
 +
 +  //
-+  // Clear a pending timeout and reload. Once SMM is up, coreboot's SMI handler resets on the
++  // Reload and clear a pending timeout. Once SMM is up, coreboot's SMI handler resets on the
 +  // first timeout, so the OS gets one full TCO period.
 +  //
-+  IoWrite16 (mTcoBase + TCO1_STS, TCO1_STS_TIMEOUT);
 +  IoWrite16 (mTcoBase + TCO_RLD, 1);
++  IoWrite16 (mTcoBase + TCO1_STS, TCO1_STS_TIMEOUT);
 +  IoAnd16 (mTcoBase + TCO1_CNT, (UINT16) ~TCO1_TMR_HLT);
 +  DEBUG ((DEBUG_INFO, "TcoWatchdog: running for the OS\n"));
 +}
 +
 +/**
 +  Re-halt the timer when a boot attempt started from Setup or the Boot Manager Menu fails
-+  and returns control to the menu (which is already loaded, so OnImageLoaded won't fire again).
++  before StartImage() is even invoked (e.g. LoadImage failure) and returns control to the menu.
 +**/
 +STATIC
 +EFI_STATUS
@@ -141,12 +255,12 @@ index 00000000..342f0de2
 +  IN EFI_STATUS_CODE_DATA   *Data
 +  )
 +{
-+  if (mInMenu &&
++  if ((mMenuDepth > 0) && (mBootDepth == 0) &&
 +      ((CodeType & EFI_STATUS_CODE_TYPE_MASK) == EFI_ERROR_CODE) &&
 +      ((Value == (EFI_SOFTWARE_DXE_BS_DRIVER | EFI_SW_DXE_BS_EC_BOOT_OPTION_LOAD_ERROR)) ||
 +       (Value == (EFI_SOFTWARE_DXE_BS_DRIVER | EFI_SW_DXE_BS_EC_BOOT_OPTION_FAILED))))
 +  {
-+    HaltWatchdog ();
++    IoOr16 (mTcoBase + TCO1_CNT, TCO1_TMR_HLT);
 +  }
 +
 +  return EFI_SUCCESS;
@@ -175,12 +289,13 @@ index 00000000..342f0de2
 +
 +  if (!EFI_ERROR (RscHandler->Register (OnBootFailureStatusCode, TPL_CALLBACK))) {
 +    mRscHandler = RscHandler;
++    gBS->CloseEvent (Event);
 +  }
 +}
 +
 +/**
-+  Unregister our status-code callback before boot services end so runtime status codes
-+  never invoke this DXE driver after its memory is reclaimed.
++  Unregister our status-code callback and restore StartImage before boot services end so
++  runtime code never invokes this DXE driver after its memory is reclaimed.
 +**/
 +STATIC
 +VOID
@@ -194,10 +309,12 @@ index 00000000..342f0de2
 +    mRscHandler->Unregister (OnBootFailureStatusCode);
 +    mRscHandler = NULL;
 +  }
++
++  RestoreStartImage ();
 +}
 +
 +/**
-+  Halt the timer when the setup or boot manager app is loaded. Launching the boot manager
++  Halt the timer as soon as the setup or boot manager app is loaded. Launching the boot manager
 +  doesn't signal ReadyToBoot.
 +
 +  @param[in]  Event    The LoadedImage protocol notification.
@@ -211,10 +328,8 @@ index 00000000..342f0de2
 +  IN VOID       *Context
 +  )
 +{
-+  EFI_HANDLE                 Handle;
-+  UINTN                      Size;
-+  EFI_LOADED_IMAGE_PROTOCOL  *Image;
-+  EFI_GUID                   *File;
++  EFI_HANDLE  Handle;
++  UINTN       Size;
 +
 +  while (TRUE) {
 +    Size = sizeof (Handle);
@@ -231,19 +346,7 @@ index 00000000..342f0de2
 +      return;
 +    }
 +
-+    if (EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiLoadedImageProtocolGuid, (VOID **)&Image)) ||
-+        (Image->FilePath == NULL))
-+    {
-+      continue;
-+    }
-+
-+    File = EfiGetNameGuidFromFwVolDevicePathNode (
-+             (MEDIA_FW_VOL_FILEPATH_DEVICE_PATH *)Image->FilePath
-+             );
-+    if ((File != NULL) &&
-+        (CompareGuid (File, &mUiAppFile) || CompareGuid (File, PcdGetPtr (PcdBootManagerMenuFile))))
-+    {
-+      mInMenu = TRUE;
++    if (IsMenuImage (Handle)) {
 +      HaltWatchdog ();
 +    }
 +  }
@@ -270,6 +373,7 @@ index 00000000..342f0de2
 +  EFI_EVENT   RscEvent;
 +  EFI_EVENT   ExitBsEvent;
 +  EFI_EVENT   ReadyToBootEvent;
++  EFI_TPL     OldTpl;
 +
 +  if ((PciRead16 (SMBUS_PCI + PCI_VENDOR_ID_OFFSET) != 0x8086) ||
 +      (PciRead8 (SMBUS_PCI + PCI_CLASSCODE_OFFSET + 2) != PCI_CLASS_SERIAL) ||
@@ -330,10 +434,21 @@ index 00000000..342f0de2
 +    goto ErrorExit;
 +  }
 +
++  if (mRscHandler != NULL) {
++    RscEvent = NULL;
++  }
++
 +  Status = EfiCreateEventReadyToBootEx (TPL_CALLBACK, OnReadyToBoot, NULL, &ReadyToBootEvent);
 +  if (EFI_ERROR (Status)) {
 +    goto ErrorExit;
 +  }
++
++  OldTpl          = gBS->RaiseTPL (TPL_HIGH_LEVEL);
++  mOrigStartImage = gBS->StartImage;
++  gBS->StartImage = OnStartImage;
++  gBS->Hdr.CRC32  = 0;
++  gBS->Hdr.CRC32  = CalculateCrc32 (&gBS->Hdr, gBS->Hdr.HeaderSize);
++  gBS->RestoreTPL (OldTpl);
 +
 +  return EFI_SUCCESS;
 +
@@ -363,10 +478,10 @@ index 00000000..342f0de2
 +}
 diff --git a/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
 new file mode 100644
-index 00000000..2751cb48
+index 00000000..9419c087
 --- /dev/null
 +++ b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,48 @@
 +## @file
 +#  Handle the boot watchdog that coreboot arms in the Intel PCH TCO timer.
 +#
@@ -390,6 +505,7 @@ index 00000000..2751cb48
 +  UefiPayloadPkg/UefiPayloadPkg.dec
 +
 +[LibraryClasses]
++  BaseLib
 +  BaseMemoryLib
 +  CfrHelpersLib
 +  DebugLib

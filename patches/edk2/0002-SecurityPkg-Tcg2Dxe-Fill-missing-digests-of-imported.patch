@@ -27,8 +27,8 @@ Link: https://github.com/Dasharo/edk2/commit/27b3afc03924cc029d175269025a3af2921
 [Deividas Nastajus: only the Tcg2Dxe part, adapted to upstream Tcg2Dxe]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c | 299 ++++++++++++++++++++++--------
- 1 file changed, 223 insertions(+), 76 deletions(-)
+ SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c |  297 ++++++++++++++++++++++++++++---------
+ 1 file changed, 221 insertions(+), 76 deletions(-)
 
 diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 index ea89b290..70e23f6f 100644
@@ -248,13 +248,14 @@ index ea89b290..70e23f6f 100644
    TCG_EfiSpecIDEventStruct         *TcgEfiSpecIdEventStruct;
    UINT8                            TempBuf[sizeof (TCG_EfiSpecIDEventStruct) + sizeof (UINT32) + (HASH_COUNT * sizeof (TCG_EfiSpecIdEventAlgorithmSize)) + sizeof (UINT8)];
    TCG_PCR_EVENT_HDR                SpecIdEvent;
-@@ -1874,11 +1994,14 @@ SetupEventLog (
+@@ -1874,11 +1994,15 @@ SetupEventLog (
        while (!EFI_ERROR (Status) &&
               (GuidHob.Raw = GetNextGuidHob (mTcg2EventInfo[Index].EventGuid, GuidHob.Raw)) != NULL)
        {
 -        TcgEvent = AllocateCopyPool (GET_GUID_HOB_DATA_SIZE (GuidHob.Guid), GET_GUID_HOB_DATA (GuidHob.Guid));
 -        ASSERT (TcgEvent != NULL);
 -        GuidHob.Raw = GET_NEXT_HOB (GuidHob);
++        TcgEvent = NULL;
          switch (mTcg2EventInfo[Index].LogFormat) {
            case EFI_TCG2_EVENT_LOG_FORMAT_TCG_1_2:
 +            TcgEvent = AllocateCopyPool (GET_GUID_HOB_DATA_SIZE (GuidHob.Guid), GET_GUID_HOB_DATA (GuidHob.Guid));
@@ -266,7 +267,7 @@ index ea89b290..70e23f6f 100644
              Status = TcgDxeLogEvent (
                         mTcg2EventInfo[Index].LogFormat,
                         TcgEvent,
-@@ -1888,49 +2011,76 @@ SetupEventLog (
+@@ -1888,49 +2012,73 @@ SetupEventLog (
                         );
              break;
            case EFI_TCG2_EVENT_LOG_FORMAT_TCG_2:
@@ -301,7 +302,6 @@ index ea89b290..70e23f6f 100644
 +              HobDataSize = GET_GUID_HOB_DATA_SIZE (GuidHob.Guid);
 +              PrefixSize  = sizeof (TCG_PCRINDEX) + sizeof (TCG_EVENTTYPE);
 +              if (HobDataSize < PrefixSize + sizeof (UINT32)) {
-+                TcgEvent = NULL;
 +                DEBUG ((DEBUG_WARN, "%a(): Ignoring truncated TCG2 event HOB\n", __func__));
 +                break;
 +              }
@@ -310,14 +310,12 @@ index ea89b290..70e23f6f 100644
 +              if (!GetDigestListBinSizeBounded (DigestListBin, HobDataSize - PrefixSize, &DigestListBinSize) ||
 +                  (HobDataSize - PrefixSize - DigestListBinSize < sizeof (UINT32)))
 +              {
-+                TcgEvent = NULL;
 +                DEBUG ((DEBUG_WARN, "%a(): Ignoring malformed TCG2 digest list in HOB\n", __func__));
 +                break;
 +              }
 +
 +              CopyMem (&EventSize, (UINT8 *)DigestListBin + DigestListBinSize, sizeof (UINT32));
 +              if (EventSize > HobDataSize - PrefixSize - DigestListBinSize - sizeof (UINT32)) {
-+                TcgEvent = NULL;
 +                DEBUG ((DEBUG_WARN, "%a(): Ignoring truncated TCG2 event data in HOB\n", __func__));
 +                break;
 +              }
@@ -383,7 +381,7 @@ index ea89b290..70e23f6f 100644
        }
      }
    }
-@@ -2871,13 +3021,10 @@ DriverEntry (
+@@ -2871,13 +3019,10 @@ DriverEntry (
      }
    }
  

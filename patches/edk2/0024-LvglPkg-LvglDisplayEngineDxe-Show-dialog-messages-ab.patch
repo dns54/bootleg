@@ -10,11 +10,12 @@ dialog showed its buttons above the text. This affects HII popups such
 as Secure Boot's "Configuration changed" notice and the F10 save
 prompt.
 
-Move the message label to just after the separator.
+Move each message label before the trailing button row so messages
+stay in order above the buttons.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- LvglPkg/LvglDisplayEngineDxe/LvglFormRenderer.c | 7 +++++++
+ LvglPkg/LvglDisplayEngineDxe/LvglFormRenderer.c |    7 +++++++
  1 file changed, 7 insertions(+)
 
 diff --git a/LvglPkg/LvglDisplayEngineDxe/LvglFormRenderer.c b/LvglPkg/LvglDisplayEngineDxe/LvglFormRenderer.c

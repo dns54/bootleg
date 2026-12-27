@@ -8,8 +8,8 @@ Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Link: https://github.com/Dasharo/edk2/commit/b3020f6aefb2fb77778cfaaa626588f8d2449dbb
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.c  | 53 +++++++++++++++----
- 1 file changed, 42 insertions(+), 11 deletions(-)
+ MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c |   55 ++++++++++++++++++++++++++++++++--------
+ 1 file changed, 44 insertions(+), 11 deletions(-)
 
 diff --git a/MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c b/MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c
 index a1e05c07..c1f9e829 100644
@@ -97,7 +97,7 @@ index a1e05c07..c1f9e829 100644
      return EFI_OUT_OF_RESOURCES;
    }
  
-@@ -1854,10 +1879,16 @@ BuildGather:
+@@ -1854,10 +1879,18 @@ BuildGather:
      if (FileNameCapsule != NULL) {
        FreePool (FileNameCapsule);
      }
@@ -107,7 +107,9 @@ index a1e05c07..c1f9e829 100644
    }
  
 +  for (Index = 0; Index < CapsuleOnDiskNum; Index++) {
-+    FreePool (CapsuleOnDiskBuf[Index].FileInfo);
++    if (CapsuleOnDiskBuf[Index].FileInfo != NULL) {
++      FreePool (CapsuleOnDiskBuf[Index].FileInfo);
++    }
 +  }
 +  FreePool (CapsuleOnDiskBuf);
 +

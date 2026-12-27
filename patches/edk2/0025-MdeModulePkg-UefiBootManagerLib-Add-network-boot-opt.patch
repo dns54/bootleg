@@ -19,8 +19,8 @@ adapter's PXE options counted as USB and still went first.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c | 15 ++++++++-------
- 1 file changed, 8 insertions(+), 7 deletions(-)
+ MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c |   21 +++++++++++++--------
+ 1 file changed, 13 insertions(+), 8 deletions(-)
 
 diff --git a/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c b/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
 index e6bb88b228..28a994e8c1 100644
@@ -42,18 +42,23 @@ index e6bb88b228..28a994e8c1 100644
  
        //
        // Check device path for USB or network nodes - both are external.
-@@ -2850,20 +2852,18 @@ EfiBootManagerRefreshAllBootOption (
-       for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+@@ -2850,20 +2852,22 @@ EfiBootManagerRefreshAllBootOption (
+-      for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
++      for (Node = BootOptions[Index].FilePath; (Node != NULL) && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
          if (DevicePathType (Node) == MESSAGING_DEVICE_PATH) {
            switch (DevicePathSubType (Node)) {
 -            case MSG_USB_DP:
              case MSG_MAC_ADDR_DP:
++            case MSG_WIFI_DP:
              case MSG_IPv4_DP:
              case MSG_IPv6_DP:
              case MSG_URI_DP:
-+              IsNetwork = TRUE;
-+            // Fall through
++              IsNetwork   = TRUE;
++              IsRemovable = TRUE;
++              break;
 +            case MSG_USB_DP:
++            case MSG_USB_CLASS_DP:
++            case MSG_USB_WWID_DP:
                IsRemovable = TRUE;
                break;
              default:
@@ -66,7 +71,7 @@ index e6bb88b228..28a994e8c1 100644
          }
        }
  
-@@ -2892,8 +2892,9 @@ EfiBootManagerRefreshAllBootOption (
+@@ -2892,8 +2896,9 @@ EfiBootManagerRefreshAllBootOption (
        // Internal priority (1): fixed devices at front (0), removable at end (-1)
        //
        if (BootDevicePriority == 0) {

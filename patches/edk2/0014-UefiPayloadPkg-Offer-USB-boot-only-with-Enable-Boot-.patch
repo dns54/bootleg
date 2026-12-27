@@ -13,7 +13,7 @@ boot manager's refresh while the option is off.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManager.c                      | 18 +++++++++++++++++-
+ .../PlatformBootManagerLib/PlatformBootManager.c   |   18 +++++++++++++++++-
  1 file changed, 17 insertions(+), 1 deletion(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
@@ -49,7 +49,7 @@ index db7eabc9..cfee0031 100644
    for (Index = 0; Index < BootOptionsCount; Index++) {
      IsNetwork = FALSE;
 +    IsUsb     = FALSE;
-     for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+     for (Node = BootOptions[Index].FilePath; (Node != NULL) && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
        if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) &&
            ((DevicePathSubType (Node) == MSG_MAC_ADDR_DP) ||
 @@ -462,12 +467,23 @@ PlatformRefreshAllBootOptions (
@@ -69,7 +69,7 @@ index db7eabc9..cfee0031 100644
        continue;
      }
  
-+    if (IsUsb && !UsbBoot) {
++    if (IsUsb && !IsNetwork && !UsbBoot) {
 +      continue;
 +    }
 +

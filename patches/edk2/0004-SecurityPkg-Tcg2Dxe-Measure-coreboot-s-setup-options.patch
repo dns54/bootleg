@@ -10,10 +10,12 @@ measures them, so changing one leaves every PCR unchanged.
 
 At the first ReadyToBoot, measure each of them into PCR[1] as an
 EV_EFI_VARIABLE_DRIVER_CONFIG event, in name order so the result doesn't
-depend on the order they were written in. Skip volatile ones: coreboot
-sets those on every boot to report state (boot_alerts), so they would
-change the PCR after a thermal trip or with a dead RTC battery. Tools
-that read the event log already understand this event type.
+depend on the order they were written in. Skip volatile ones (coreboot
+sets those on every boot to report state, like boot_alerts) and one-shot
+action flags (clear_intrusion, which coreboot resets to 0 rather than
+deleting, so measuring it would permanently alter PCR[1] after clearing
+an intrusion). Tools that read the event log already understand this
+event type.
 
 Based on Dasharo's "SecurityPkg: measure Dasharo variables before boot"
 (Sergii Dmytruk), which measures Dasharo's own variables with a vendor
@@ -24,15 +26,15 @@ Co-developed-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c   | 155 ++++++++++++++++++++++++++++
- SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf |   4 +
- 2 files changed, 159 insertions(+)
+ SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c   |  168 ++++++++++++++++++++++++++++++++++++++++
+ SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf |    4 ++++
+ 2 files changed, 172 insertions(+)
 
 diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 index 70e23f6f..594c46f2 100644
 --- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 +++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
-@@ -2408,6 +2408,156 @@ ReadAndMeasureSecureVariable (
+@@ -2406,6 +2406,169 @@ ReadAndMeasureSecureVariable (
             );
  }
  
@@ -68,6 +70,7 @@ index 70e23f6f..594c46f2 100644
 +  )
 +{
 +  EFI_STATUS  Status;
++  EFI_STATUS  VarStatus;
 +  CHAR16      *Name;
 +  UINTN       NameBufferSize;
 +  UINTN       NameSize;
@@ -92,6 +95,7 @@ index 70e23f6f..594c46f2 100644
 +    goto Done;
 +  }
 +
++  ZeroMem (&Guid, sizeof (Guid));
 +  while (TRUE) {
 +    NameSize = NameBufferSize;
 +    Status   = gRT->GetNextVariableName (&NameSize, Name, &Guid);
@@ -116,12 +120,22 @@ index 70e23f6f..594c46f2 100644
 +    }
 +
 +    //
++    // Skip one-shot action flags: saving clear_intrusion creates a persistent
++    // variable (later reset to 0 by coreboot) that was absent before first use,
++    // which would otherwise permanently change PCR[1] after clearing an intrusion.
++    //
++    if (StrCmp (Name, L"clear_intrusion") == 0) {
++      continue;
++    }
++
++    //
 +    // Skip volatile values: coreboot rewrites them on every boot to report state
 +    // (boot_alerts), which would change the PCR with no setting changed.
 +    //
 +    DataSize   = 0;
 +    Attributes = 0;
-+    if ((gRT->GetVariable (Name, &Guid, &Attributes, &DataSize, NULL) == EFI_BUFFER_TOO_SMALL) &&
++    VarStatus  = gRT->GetVariable (Name, &Guid, &Attributes, &DataSize, NULL);
++    if (((VarStatus == EFI_SUCCESS) || (VarStatus == EFI_BUFFER_TOO_SMALL)) &&
 +        ((Attributes & EFI_VARIABLE_NON_VOLATILE) == 0))
 +    {
 +      continue;
@@ -157,6 +171,7 @@ index 70e23f6f..594c46f2 100644
 +  Status = EFI_SUCCESS;
 +  QuickSort (Names, Count, sizeof (*Names), CompareVariableNames, &SortBuffer);
 +  for (Index = 0; Index < Count && !EFI_ERROR (Status); Index++) {
++    Data   = NULL;
 +    Status = ReadAndMeasureVariable (
 +               1,
 +               EV_EFI_VARIABLE_DRIVER_CONFIG,
@@ -189,7 +204,7 @@ index 70e23f6f..594c46f2 100644
  /**
    Measure and log all EFI boot variables, and extend the measurement result into a specific PCR.
  
-@@ -2669,6 +2819,11 @@ OnReadyToBoot (
+@@ -2667,6 +2830,11 @@ OnReadyToBoot (
        DEBUG ((DEBUG_ERROR, "Boot Variables not Measured. Error!\n"));
      }
  

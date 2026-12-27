@@ -27,8 +27,8 @@ them there too.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManager.c                     | 49 +++++++++++++++----
- 1 file changed, 40 insertions(+), 9 deletions(-)
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c |   50 +++++++++++++++++++++++++++++++++-------
+ 1 file changed, 41 insertions(+), 9 deletions(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 index 04c77bf6..a1d2c552 100644
@@ -137,11 +137,12 @@ index 04c77bf6..a1d2c552 100644
      return;
    }
  
-@@ -833,6 +862,8 @@ PlatformBootManagerUnableToBoot (
+@@ -833,6 +862,9 @@ PlatformBootManagerUnableToBoot (
      return;
    }
  
 +  mBootPrompt = FALSE;
++  PlatformUnregisterBootManagerEntryNotifyCallback ();
 +
    for ( ; ;) {
      EfiBootManagerBoot (&BootManagerMenu);

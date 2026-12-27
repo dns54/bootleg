@@ -42,25 +42,25 @@ didn't get from there to an applied update, nor back out of it:
 Link: https://github.com/Dasharo/edk2/commit/3603be5c90a63dac01a046ca0471fd10859baecb
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../DxeCapsuleLibFmp/DxeCapsuleProcessLib.c   |  9 +++++++++
- UefiPayloadPkg/Include/Coreboot.h             | 11 ++++++++++
- UefiPayloadPkg/Include/Library/BlParseLib.h   | 14 +++++++++++++
- .../Library/CbParseLib/CbParseLib.c           | 20 +++++++++++++++++++
- .../PlatformBootManager.c                     |  6 ++++++
- .../Library/SblParseLib/SblParseLib.c         | 17 ++++++++++++++++
- .../UefiPayloadEntry/UefiPayloadEntry.c       |  5 +++--
- UefiPayloadPkg/UefiPayloadPkg.dsc             |  2 +-
- UefiPayloadPkg/UefiPayloadPkg.fdf             |  2 +-
+ MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c        |    9 +++++++++
+ UefiPayloadPkg/Include/Coreboot.h                                   |   11 +++++++++++
+ UefiPayloadPkg/Include/Library/BlParseLib.h                         |   14 ++++++++++++++
+ UefiPayloadPkg/Library/CbParseLib/CbParseLib.c                      |   20 ++++++++++++++++++++
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c |    6 ++++++
+ UefiPayloadPkg/Library/SblParseLib/SblParseLib.c                    |   17 +++++++++++++++++
+ UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c                  |    5 +++--
+ UefiPayloadPkg/UefiPayloadPkg.dsc                                   |    2 +-
+ UefiPayloadPkg/UefiPayloadPkg.fdf                                   |    2 +-
  9 files changed, 82 insertions(+), 4 deletions(-)
 
 diff --git a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
 index 53b1610ffe..a5081f14a2 100644
 --- a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
 +++ b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
-@@ -290,6 +290,15 @@ InitCapsulePtr (
+@@ -292,6 +292,15 @@ InitCapsulePtr (
      mCapsuleTotalNumber += CapsuleOnDiskNum;
  
-     DEBUG ((DEBUG_INFO, "%a(): loaded %d on-disk capsule(s)\n", __func__, CapsuleOnDiskNum));
+     DEBUG ((DEBUG_INFO, "%a(): loaded %Lu on-disk capsule(s)\n", __func__, (UINT64)CapsuleOnDiskNum));
 +
 +    //
 +    // The files are in memory and gone from the ESP, so the request is done.
@@ -90,7 +90,7 @@ index 2c2320d0ce..56ce1fe98a 100644
 +  UINT32    tag;
 +  UINT32    size;
 +  UINT32    boot_mode;
-+};
++} __attribute__((packed));
 +
  #endif // _COREBOOT_PEI_H_INCLUDED_
 diff --git a/UefiPayloadPkg/Include/Library/BlParseLib.h b/UefiPayloadPkg/Include/Library/BlParseLib.h
@@ -141,7 +141,7 @@ index 9df0a3deae..1d8fca6fb9 100644
 +  struct cb_boot_mode  *Mode;
 +
 +  Mode = FindCbTag (CB_TAG_BOOT_MODE);
-+  return (Mode != NULL) && (Mode->boot_mode == CB_BOOT_MODE_FLASH_UPDATE);
++  return (Mode != NULL) && (Mode->size >= sizeof (*Mode)) && (Mode->boot_mode == CB_BOOT_MODE_FLASH_UPDATE);
 +}
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 index 3321193242..cdfd97bd3a 100644
@@ -189,7 +189,7 @@ diff --git a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c b/UefiPayloadPkg
 index 4cdab037c1..d70ff30d98 100644
 --- a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
 +++ b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
-@@ -731,9 +731,10 @@ _ModuleEntryPoint (
+@@ -735,9 +735,10 @@ _ModuleEntryPoint (
    DEBUG ((DEBUG_INFO, "DxeCoreEntryPoint = 0x%lx\n", DxeCoreEntryPoint));
  
    //

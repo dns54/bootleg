@@ -22,11 +22,11 @@ connects, keeps it on past the delay and the beeps come out uneven.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManagerLib/BootAlerts.c       | 260 ++++++++++++++++++
- .../PlatformBootManager.c                     |  11 +-
- .../PlatformBootManager.h                     |  19 ++
- .../PlatformBootManagerLib.inf                |   5 +
- 4 files changed, 293 insertions(+), 2 deletions(-)
+ UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c               |  262 ++++++++++++++++++++++++++++++++++++++++
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c      |   11 +++++++++--
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.h      |   19 +++++++++++++++++++
+ UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf |    5 +++++
+ 4 files changed, 295 insertions(+), 2 deletions(-)
  create mode 100644 UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c
@@ -34,7 +34,7 @@ new file mode 100644
 index 00000000..f8952e0d
 --- /dev/null
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/BootAlerts.c
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,262 @@
 +/** @file
 +  Show the problems found before boot as Dell-style alerts on the screen and the serial console,
 +  without stopping the boot: the ones coreboot reports in the boot_alerts setup value, and disks
@@ -244,10 +244,11 @@ index 00000000..f8952e0d
 +  //
 +  // Read live alerts strictly from coreboot's CFR HOB, never from OS-writable NVRAM.
 +  //
-+  Alerts      = 0;
-+  DefaultSize = 0;
++  Alerts       = 0;
++  DefaultValue = NULL;
++  DefaultSize  = 0;
 +  if (!EFI_ERROR (CfrOptionGetDefaultValue (NULL, "boot_alerts", &DefaultValue, &DefaultSize)) &&
-+      (DefaultSize >= 1) && (DefaultSize <= sizeof (Alerts)))
++      (DefaultValue != NULL) && (DefaultSize >= 1) && (DefaultSize <= sizeof (Alerts)))
 +  {
 +    CopyMem (&Alerts, DefaultValue, DefaultSize);
 +  }
@@ -282,16 +283,17 @@ index 00000000..f8952e0d
 +    BeepCodes = CfrOptionGetUint32 ("beep_codes", 0);
 +  }
 +
-+  OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
 +  if (((Alerts != 0) || Smart) && (BeepCodes >= BEEP_CODES_ERRORS)) {
++    OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
 +    Beep (800, 300);
 +    MicroSecondDelay (150 * 1000);
 +    Beep (800, 300);
++    gBS->RestoreTPL (OldTpl);
 +  } else if (BeepCodes == BEEP_CODES_ERRORS_AND_POST) {
++    OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
 +    Beep (1500, 100);
++    gBS->RestoreTPL (OldTpl);
 +  }
-+
-+  gBS->RestoreTPL (OldTpl);
 +
 +  return (Alerts != 0) || Smart;
 +}
