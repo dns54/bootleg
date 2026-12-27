@@ -23,9 +23,9 @@ doesn't run on that path.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../dell/sklkbl_desktops/bootblock.c          | 28 +++++++++++++++++++
- src/mainboard/dell/sklkbl_desktops/cfr.c      | 17 +++++++++++
- 2 files changed, 45 insertions(+)
+ src/mainboard/dell/sklkbl_desktops/bootblock.c |   27 +++++++++++++++++++++++++++
+ src/mainboard/dell/sklkbl_desktops/cfr.c       |   17 +++++++++++++++++
+ 2 files changed, 44 insertions(+)
 
 diff --git a/src/mainboard/dell/sklkbl_desktops/bootblock.c b/src/mainboard/dell/sklkbl_desktops/bootblock.c
 index 2bb3d61628..3d4af9b80d 100644
@@ -44,7 +44,7 @@ index 2bb3d61628..3d4af9b80d 100644
  #include <soc/gpio.h>
  #include <superio/smsc/sch555x/sch555x.h>
  #include "../../../include/variant/gpio.h"
-@@ -104,3 +109,26 @@ void bootblock_mainboard_early_init(void)
+@@ -104,3 +109,25 @@ void bootblock_mainboard_early_init(void)
  	// Bootblock EC initialization is required for UART1 to work
  	sch555x_enable_serial(SERIAL_DEV, CONFIG_TTYS0_BASE);
  }
@@ -57,15 +57,14 @@ index 2bb3d61628..3d4af9b80d 100644
 +
 +void bootblock_mainboard_init(void)
 +{
-+	const unsigned int mode = get_uint_option("watchdog", 1);
-+	if (!mode)
-+		return;
 +	/* edk2, which halts the timer, doesn't run on S3 resume */
 +	if (platform_is_resuming())
 +		return;
++	const unsigned int mode = get_uint_option("watchdog", 1);
++	if (!mode)
++		return;
 +
 +	tco_write_reg(TCO1_STS, TCO1_STS_TIMEOUT);
-+	tco_write_reg(TCO2_STS, TCO2_STS_SECOND_TO);
 +	tco_write_reg(TCO_TMR, WATCHDOG_TICKS);
 +	tco_write_reg(TCO_RLD, 1);
 +	tco_write_reg(TCO1_CNT, tco_read_reg(TCO1_CNT) & ~TCO1_TMR_HLT);

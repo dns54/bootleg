@@ -267,7 +267,7 @@ index bad6e4589a..93dd73ead6 100644
 +	if (get_uint_option("fan_full_speed", false)) {
 +		for (uint16_t reg = 0x80; reg <= 0x82; reg++) {
 +			const uint8_t val = sch555x_mbox_read(1, reg);
-+			if ((val >> 5) != 0x4)
++			if (val != 0xff && (val >> 5) != 0x4)
 +				sch555x_mbox_write(1, reg, (val & 0x1f) | 0x60);
 +		}
 +	}

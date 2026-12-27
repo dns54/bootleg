@@ -10,12 +10,13 @@ generation do.
 
 Diagnostic codes: implement die_notify(). Blink Dell's code on the
 power LED in two groups (Dell KB 000126021) through the SCH5555 LED
-register until power-off, and play the 1-3-2 memory beep code for a
-memory error. Codes: 3,3 no memory (no SPD found), 2,7 memory failure
-(any romstage error, FSP-M's memory training first among them), 3,6
-system board failure (any other stage). The memory code always beeps,
-whatever the speaker and Beep Codes options say: Dell keeps that one
-beep code and has no option to silence it.
+register until power-off (or until the boot watchdog resets), and play
+the 1-3-2 memory beep code for a memory error. Codes: 3,3 no memory
+(no SPD found), 2,7 memory failure (any romstage error, FSP-M's memory
+training first among them), 3,6 system board failure (any other stage).
+The memory code always beeps, whatever the speaker and Beep Codes
+options say: Dell keeps that one beep code and has no option to silence
+it.
 
 Chassis intrusion: the case switch drives the PCH's INTRUDER# pin,
 which latches INTRD_DET in TCO2_STS, in the RTC well, so it records an
@@ -26,7 +27,7 @@ Enabled) and "Clear Intrusion Warning" options. While an intrusion is
 latched and the option isn't Disabled, measure it into PCR 1, so
 secrets sealed to PCR 1 don't unseal. With Enabled, it is also shown as
 a POST alert. Clear Intrusion Warning clears the latch on the next
-boot. This runs at BS_DEV_INIT_CHIPS, before the SPI lockdown blocks
+boot. This runs at BS_DEV_ENUMERATE, before the SPI lockdown blocks
 the option writes from outside SMM.
 
 Removing the coin cell clears the latch with the rest of the RTC well.
@@ -68,16 +69,16 @@ Dasharo's boards.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../dell/sklkbl_desktops/Makefile.mk          |   1 +
- src/mainboard/dell/sklkbl_desktops/cfr.c      |  78 ++++++++++-
- src/mainboard/dell/sklkbl_desktops/diag.c     | 123 ++++++++++++++++++
- src/mainboard/dell/sklkbl_desktops/diag.h     |  30 +++++
- .../dell/sklkbl_desktops/intrusion.h          |  12 ++
- src/mainboard/dell/sklkbl_desktops/ramstage.c |  87 ++++++++++++-
- .../variants/optiplex_3050/early_gpio.c       |   1 +
- .../variants/optiplex_3050/hda_verb.c         |   5 +-
- .../variants/optiplex_3050/romstage.c         |   6 +
- 9 files changed, 339 insertions(+), 4 deletions(-)
+ src/mainboard/dell/sklkbl_desktops/Makefile.mk                         |    1 +
+ src/mainboard/dell/sklkbl_desktops/cfr.c                               |   78 +++++++++++++++++++++++++++++++++++++++-
+ src/mainboard/dell/sklkbl_desktops/diag.c                              |  135 ++++++++++++++++++++++++++++++++++++++++
+ src/mainboard/dell/sklkbl_desktops/diag.h                              |   30 ++++++++++++++++++++++++++++++
+ src/mainboard/dell/sklkbl_desktops/intrusion.h                         |   12 ++++++++++++
+ src/mainboard/dell/sklkbl_desktops/ramstage.c                          |   94 +++++++++++++++++++++++++++++++++++++++-
+ src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c |    1 +
+ src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c   |    5 ++++-
+ src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c   |    6 ++++++
+ 9 files changed, 359 insertions(+), 3 deletions(-)
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.c
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.h
  create mode 100644 src/mainboard/dell/sklkbl_desktops/intrusion.h
@@ -213,7 +214,7 @@ new file mode 100644
 index 00000000..8ba47bb6
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/diag.c
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,135 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#define __SIMPLE_DEVICE__
@@ -221,9 +222,10 @@ index 00000000..8ba47bb6
 +#include <arch/io.h>
 +#include <console/console.h>
 +#include <delay.h>
++#if ENV_SEPARATE_ROMSTAGE || ENV_RAMSTAGE
 +#include <device/azalia_device.h>
++#endif
 +#include <device/pci_ops.h>
-+#include <device/pnp_ops.h>
 +#include <pc80/i8254.h>
 +#include <soc/iomap.h>
 +#include <soc/pci_devs.h>
@@ -266,9 +268,13 @@ index 00000000..8ba47bb6
 +	}
 +}
 +
++#if ENV_SEPARATE_ROMSTAGE || ENV_RAMSTAGE
 +/* PC beep (mixer 0x0b input 4) through mixers 0x0c/0x0d to speaker pin 0x14, muted after reset */
 +void diag_open_beep_path(u8 *base)
 +{
++	static const u32 d0_verb[] = {
++		0x00170500,	/* 0x01: AFG power state D0 */
++	};
 +	static const u32 verbs[] = {
 +		0x00b37417,	/* 0x0b: input 4 (PC beep) unmuted, 0 dB */
 +		0x00c37100,	/* 0x0c: input 1 (0x0b) unmuted */
@@ -278,17 +284,18 @@ index 00000000..8ba47bb6
 +		0x01470c02,	/* 0x14: EAPD on */
 +	};
 +
++	azalia_program_verb_table(base, d0_verb, ARRAY_SIZE(d0_verb));
++	mdelay(2);
 +	azalia_program_verb_table(base, verbs, ARRAY_SIZE(verbs));
 +}
++#endif
 +
++#if ENV_SEPARATE_ROMSTAGE
 +/* Memory errors beep in romstage, before ramstage opens the beep path. The BAR is free this early. */
 +static void romstage_open_beep_path(void)
 +{
 +	static const u32 reset_verbs[] = {
 +		AZALIA_RESET(1),
-+	};
-+	static const u32 d0_verb[] = {
-+		0x00170500,	/* 0x01: AFG power state D0 */
 +	};
 +	const pci_devfn_t dev = PCH_DEV_HDA;
 +	u8 *const base = (u8 *)EARLY_I2C_BASE_ADDRESS;
@@ -305,9 +312,15 @@ index 00000000..8ba47bb6
 +	/* An OS driver's codec settings survive a warm reset */
 +	azalia_program_verb_table(base, reset_verbs, ARRAY_SIZE(reset_verbs));
 +	mdelay(2);
-+	azalia_program_verb_table(base, d0_verb, ARRAY_SIZE(d0_verb));
-+	mdelay(2);
 +	diag_open_beep_path(base);
++}
++#else
++static inline void romstage_open_beep_path(void) {}
++#endif
++
++static bool diag_code_is(unsigned int first, unsigned int second)
++{
++	return code_first == first && code_second == second;
 +}
 +
 +void die_notify(void)
@@ -320,7 +333,7 @@ index 00000000..8ba47bb6
 +		else
 +			diag_set(DIAG_BOARD_FAILURE);
 +	}
-+	memory = (code_first == 3 && code_second == 3) || (code_first == 2 && code_second == 7);
++	memory = diag_code_is(DIAG_NO_MEMORY) || diag_code_is(DIAG_MEMORY_FAILURE);
 +
 +	printk(BIOS_EMERG, "Diagnostic code %u,%u\n", code_first, code_second);
 +	/* As on Dell, no option silences the memory code */
@@ -402,7 +415,7 @@ index 3f400f82..b3dc46c0 100644
  #include <acpi/acpi_gnvs.h>
  #include <acpi/acpigen.h>
  #include <bootstate.h>
-@@ -10,8 +11,13 @@
+@@ -10,8 +11,11 @@
  #include <cpu/x86/msr.h>
  #include <halt.h>
  #include <intelblocks/pmclib.h>
@@ -411,22 +424,20 @@ index 3f400f82..b3dc46c0 100644
 +#include <security/tpm/tspi.h>
  #include <soc/gpio.h>
 +#include <soc/intel/common/tco.h>
-+#include <device/pnp_ops.h>
-+#include <superio/smsc/sch555x/sch555x.h>
  #include <soc/pci_devs.h>
  #include <soc/pm.h>
  #include <soc/pmc.h>
-@@ -19,7 +25,8 @@
+@@ -19,7 +23,9 @@
  #include <soc/soc_chip.h>
  #include <static.h>
  #include "../../../include/variant/gpio.h"
--#include <superio/smsc/sch555x/sch555x.h>
+ #include <superio/smsc/sch555x/sch555x.h>
 +#include "diag.h"
 +#include "intrusion.h"
  
  void mainboard_silicon_init_params(FSP_SIL_UPD *params)
  {
-@@ -608,6 +615,82 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
+@@ -608,6 +614,92 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
  		AZALIA_PIN_CFG(0, 0x14, AZALIA_PIN_CFG_NC(0)),
  	};
  
@@ -450,14 +461,24 @@ index 3f400f82..b3dc46c0 100644
 +static void measure_tamper(const char *event, size_t size, bool s3_resume)
 +{
 +	struct tpm_digests digests;
++	tpm_result_t rc;
 +
 +	printk(BIOS_WARNING, "Tamper event: %s\n", event);
-+	if (!CONFIG(TPM_MEASURED_BOOT) || !tpm_make_digests(event, size, NULL, &digests))
++	if (!CONFIG(TPM_MEASURED_BOOT))
 +		return;
-+	if (s3_resume)
-+		tlcl_extend(1, digests.values);
-+	else
-+		tpm_extend_pcr(1, digests.values, event);
++	if (s3_resume) {
++		rc = tlcl_lib_init();
++		if (rc != TPM_SUCCESS) {
++			printk(BIOS_ERR, "Failed to init TPM for tamper event '%s': %#x\n",
++			       event, rc);
++			return;
++		}
++	}
++	if (!tpm_make_digests(event, size, NULL, &digests))
++		return;
++	rc = s3_resume ? tlcl_extend(1, digests.values) : tpm_extend_pcr(1, digests.values, event);
++	if (rc != TPM_SUCCESS)
++		printk(BIOS_ERR, "Failed to measure tamper event '%s': %#x\n", event, rc);
 +}
 +
 +static void chassis_intrusion_clear(void *arg)
@@ -492,8 +513,8 @@ index 3f400f82..b3dc46c0 100644
 +		measure_tamper(event, sizeof(event), s3_resume);
 +}
 +
-+/* Clear before the SPI lockdown on BS_DEV_RESOURCES exit, which blocks option writes outside SMM */
-+BOOT_STATE_INIT_ENTRY(BS_DEV_INIT_CHIPS, BS_ON_EXIT, chassis_intrusion_clear, NULL);
++/* Clear after sch5555_ac_recovery (BS_DEV_INIT_CHIPS exit) and before SPI lockdown (BS_DEV_RESOURCES exit) */
++BOOT_STATE_INIT_ENTRY(BS_DEV_ENUMERATE, BS_ON_ENTRY, chassis_intrusion_clear, NULL);
 +/* Measure after init_tpm_dev() on BS_DEV_INIT exit so TPM is ready on both cold boot and S3 */
 +BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_ENTRY, chassis_intrusion_measure, NULL);
 +
