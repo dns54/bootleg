@@ -15,6 +15,7 @@ keys=$PWD/keys
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (umask 077 && printf '%s\n' "$CAPSULE_SIGNER" > "$work/signer.pem")
+unset CAPSULE_SIGNER
 (umask 077 && openssl pkey -in "$work/signer.pem" -out "$work/signer.key")
 openssl x509 -in "$work/signer.pem" -out "$work/signer.crt"
 sign() { jcat-tool self-sign --kind sha256 "$@" && jcat-tool sign "$@" "$work/signer.crt" "$work/signer.key"; }

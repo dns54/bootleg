@@ -28,19 +28,19 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Holds CAPSULE_SIGNER. Only main can use it.
+    environment: release
     permissions:
       contents: write
     steps:
       # Pinned to commits: this job holds the capsule signing key.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: bootleg
+      # Without bootleg's binary cache: a leaked cache token must not get an image signed.
       - run: nix build -L .#optiplex-3050-capsule
-      - name: Release
+      - name: Check version
+        id: version
         env:
-          CAPSULE_SIGNER: ${{ secrets.CAPSULE_SIGNER }}
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(<result/capsule-version)
@@ -51,11 +51,23 @@ jobs:
             echo "::notice::$v is not newer than the latest release $latest, not publishing"
             exit 0
           fi
+          echo "new=$v" >> "$GITHUB_OUTPUT"
+      - name: Sign
+        if: steps.version.outputs.new
+        env:
+          CAPSULE_SIGNER: ${{ secrets.CAPSULE_SIGNER }}
+        run: |
           nix shell --inputs-from . nixpkgs#coreutils nixpkgs#diffutils nixpkgs#gitMinimal \
             nixpkgs#gnugrep nixpkgs#libjcat nixpkgs#gcab nixpkgs#zstd nixpkgs#python3 \
             nixpkgs#openssl nixpkgs#jq nixpkgs#gnutar nixpkgs#xz \
             -c .github/release.sh optiplex-3050
-          gh release create "$v" --target "$GITHUB_SHA" --title "bootleg $v" \
+      - name: Publish
+        if: steps.version.outputs.new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.new }}
+        run: |
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "bootleg $VERSION" \
             --notes "Built from $GITHUB_SHA." \
             dist/*.cap dist/*.cab dist/firmware.xml.zst dist/firmware.xml.zst.jcat \
             dist/*-source.tar.xz

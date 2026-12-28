@@ -55,7 +55,7 @@ Default: Microsoft keys enrolled, Secure Boot off.
 
 | PCR | Extra measurements |
 |---|---|
-| 1 | Non-volatile coreboot setup options except `clear_intrusion` (`EV_EFI_VARIABLE_DRIVER_CONFIG`, name order); chassis intrusion and RTC power lost (when Chassis Intrusion is not Disabled) |
+| 1 | Non-volatile coreboot setup options except `clear_intrusion` (`EV_EFI_VARIABLE_DRIVER_CONFIG`, name order); chassis intrusion and RTC power lost (when Chassis Intrusion is not Disabled), without a log entry if they happen during sleep |
 | 7 | Secure Boot variables |
 
 - Platform hierarchy: random password after physical-presence requests. Owner and lockout operations unaffected

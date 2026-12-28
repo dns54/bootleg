@@ -35,6 +35,11 @@ So while the option isn't Disabled, also measure a loss of RTC power
 (RTC_BATTERY_DEAD, which coreboot reports on one boot) into PCR 1. A
 battery change then changes PCR 1 once too.
 
+PCRs survive S3, and the latch stays set until it is cleared. So keep in
+CBMEM whether this boot measured the intrusion, and on resume extend
+PCR 1 only for a new event: a case opened, or RTC power lost, during
+sleep. That has no log entry, as the OS already has its copy of the log.
+
 POST alerts: pass the problems coreboot finds before the payload in a
 hidden, volatile CFR number, boot_alerts: a chassis intrusion with
 "Chassis Intrusion" Enabled, a dead RTC battery, a thermal trip on the
@@ -69,20 +74,41 @@ Dasharo's boards.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
+ .../bsd/include/commonlib/bsd/cbmem_id.h      |   2 +
  .../dell/sklkbl_desktops/Makefile.mk          |   1 +
  src/mainboard/dell/sklkbl_desktops/cfr.c      |  78 +++++++++-
  src/mainboard/dell/sklkbl_desktops/diag.c     | 136 ++++++++++++++++++
  src/mainboard/dell/sklkbl_desktops/diag.h     |  30 ++++
  .../dell/sklkbl_desktops/intrusion.h          |  12 ++
- src/mainboard/dell/sklkbl_desktops/ramstage.c |  95 +++++++++++-
+ src/mainboard/dell/sklkbl_desktops/ramstage.c | 114 ++++++++++++++-
  .../variants/optiplex_3050/early_gpio.c       |   1 +
  .../variants/optiplex_3050/hda_verb.c         |   5 +-
  .../variants/optiplex_3050/romstage.c         |   6 +
- 9 files changed, 361 insertions(+), 3 deletions(-)
+ 10 files changed, 382 insertions(+), 3 deletions(-)
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.c
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.h
  create mode 100644 src/mainboard/dell/sklkbl_desktops/intrusion.h
 
+diff --git a/src/commonlib/bsd/include/commonlib/bsd/cbmem_id.h b/src/commonlib/bsd/include/commonlib/bsd/cbmem_id.h
+index afbf905e833..1090c20be95 100644
+--- a/src/commonlib/bsd/include/commonlib/bsd/cbmem_id.h
++++ b/src/commonlib/bsd/include/commonlib/bsd/cbmem_id.h
+@@ -39,6 +39,7 @@
+ #define CBMEM_ID_IGD_OPREGION	0x4f444749
+ #define CBMEM_ID_IMD_ROOT	0xff4017ff
+ #define CBMEM_ID_IMD_SMALL	0x53a11439
++#define CBMEM_ID_INTRUSION	0x494e5452
+ #define CBMEM_ID_MDATA_HASH	0x6873484D
+ #define CBMEM_ID_MEMINFO	0x494D454D
+ #define CBMEM_ID_MMA_DATA	0x4D4D4144
+@@ -139,6 +140,7 @@
+ 	{ CBMEM_ID_IGD_OPREGION,	"IGD OPREGION" }, \
+ 	{ CBMEM_ID_IMD_ROOT,		"IMD ROOT   " }, \
+ 	{ CBMEM_ID_IMD_SMALL,		"IMD SMALL  " }, \
++	{ CBMEM_ID_INTRUSION,		"INTRUSION  " }, \
+ 	{ CBMEM_ID_MDATA_HASH,		"METADATA HASH" }, \
+ 	{ CBMEM_ID_MEMINFO,		"MEM INFO   " }, \
+ 	{ CBMEM_ID_MMA_DATA,		"MMA DATA   " }, \
 diff --git a/src/mainboard/dell/sklkbl_desktops/Makefile.mk b/src/mainboard/dell/sklkbl_desktops/Makefile.mk
 index 3342274289e..ddf7f8f950c 100644
 --- a/src/mainboard/dell/sklkbl_desktops/Makefile.mk
@@ -406,17 +432,21 @@ index 00000000000..1c6da0a1273
 +
 +#endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index 26d93c8f97a..6389665d9a4 100644
+index 26d93c8f97a..fa600887285 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-@@ -1,5 +1,6 @@
+@@ -1,17 +1,23 @@
  /* SPDX-License-Identifier: GPL-2.0-only */
  
 +#include <acpi/acpi.h>
  #include <acpi/acpi_gnvs.h>
  #include <acpi/acpigen.h>
  #include <bootstate.h>
-@@ -10,8 +11,12 @@
+ #include <arch/cpuid.h>
++#include <cbmem.h>
+ #include <console/console.h>
+ #include <device/azalia_device.h>
+ #include <device/device.h>
  #include <cpu/x86/msr.h>
  #include <halt.h>
  #include <intelblocks/pmclib.h>
@@ -429,7 +459,7 @@ index 26d93c8f97a..6389665d9a4 100644
  #include <soc/pci_devs.h>
  #include <soc/pm.h>
  #include <soc/pmc.h>
-@@ -20,6 +25,8 @@
+@@ -20,6 +26,8 @@
  #include <static.h>
  #include "../../../include/variant/gpio.h"
  #include <superio/smsc/sch555x/sch555x.h>
@@ -438,7 +468,7 @@ index 26d93c8f97a..6389665d9a4 100644
  
  void mainboard_silicon_init_params(FSP_SIL_UPD *params)
  {
-@@ -608,6 +615,92 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
+@@ -608,6 +616,110 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
  		AZALIA_PIN_CFG(0, 0x14, AZALIA_PIN_CFG_NC(0)),
  	};
  
@@ -456,30 +486,34 @@ index 26d93c8f97a..6389665d9a4 100644
 + * coreboot leaves it set while it isn't routed to SMI. Measure it into PCR 1, so secrets sealed
 + * to PCR 1 don't unseal. Pulling the coin cell clears the latch with the rest of the RTC well,
 + * so measure a loss of RTC power too.
++ *
++ * On S3 resume PCR 1 still holds what this boot measured, so only extend it for a new event.
++ * That has no log entry: the OS already has its copy of the log.
 + */
 +static bool intrusion_alert;
 +
-+static void measure_tamper(const char *event, size_t size, bool s3_resume)
++static bool measure_tamper(const char *event, size_t size, bool s3_resume)
 +{
 +	struct tpm_digests digests;
 +	tpm_result_t rc;
 +
 +	printk(BIOS_WARNING, "Tamper event: %s\n", event);
 +	if (!CONFIG(TPM_MEASURED_BOOT))
-+		return;
++		return false;
 +	if (s3_resume) {
 +		rc = tlcl_lib_init();
 +		if (rc != TPM_SUCCESS) {
 +			printk(BIOS_ERR, "Failed to init TPM for tamper event '%s': %#x\n",
 +			       event, rc);
-+			return;
++			return false;
 +		}
 +	}
 +	if (!tpm_make_digests(event, size, NULL, &digests))
-+		return;
++		return false;
 +	rc = s3_resume ? tlcl_extend(1, digests.values) : tpm_extend_pcr(1, digests.values, event);
 +	if (rc != TPM_SUCCESS)
 +		printk(BIOS_ERR, "Failed to measure tamper event '%s': %#x\n", event, rc);
++	return rc == TPM_SUCCESS;
 +}
 +
 +static void chassis_intrusion_clear(void *arg)
@@ -504,14 +538,28 @@ index 26d93c8f97a..6389665d9a4 100644
 +	const unsigned int mode = get_uint_option("chassis_intrusion", INTRUSION_ENABLED);
 +	const struct chipset_power_state *ps = pmc_get_power_state();
 +	const bool s3_resume = acpi_is_wakeup_s3();
++	uint32_t *measured;
 +	bool intrusion;
++
++	/* The latch stays set, so remember across S3 that PCR 1 has it */
++	if (s3_resume) {
++		measured = cbmem_find(CBMEM_ID_INTRUSION);
++	} else {
++		measured = cbmem_add(CBMEM_ID_INTRUSION, sizeof(*measured));
++		if (measured)
++			*measured = 0;
++	}
 +
 +	intrusion = mode != INTRUSION_DISABLED && (tco_read_reg(TCO2_STS) & TCO2_INTRD_DET);
 +	intrusion_alert = intrusion && mode == INTRUSION_ENABLED;
 +	if (mode != INTRUSION_DISABLED && ps && (ps->gen_pmcon_b & RTC_BATTERY_DEAD))
 +		measure_tamper(rtc_event, sizeof(rtc_event), s3_resume);
-+	if (intrusion)
-+		measure_tamper(event, sizeof(event), s3_resume);
++	if (intrusion && !(measured && *measured)) {
++		const bool ok = measure_tamper(event, sizeof(event), s3_resume);
++
++		if (measured)
++			*measured = ok;
++	}
 +}
 +
 +/* Clear after sch5555_ac_recovery (BS_DEV_INIT_CHIPS exit) and before SPI lockdown (BS_DEV_RESOURCES exit) */
