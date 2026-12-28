@@ -29,7 +29,9 @@
 let
   version = "${release}+g${rev}";
   corebootVersion = "g${inputs.coreboot.shortRev}";
-  patchFiles = dir: builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (lib.filesystem.listFilesRecursive dir);
+  patchFiles =
+    dir:
+    builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (lib.filesystem.listFilesRecursive dir);
 
   source = stdenvNoCC.mkDerivation {
     name = "${pname}-source";
@@ -52,6 +54,10 @@ let
 
       rm -r 3rdparty/{amd_blobs,arm-trusted-firmware,qc_blobs,opensbi,stm,blobs} 3rdparty/vboot/tests
       ${lib.optionalString (fspPackage != null) ''
+        if [ ! -d 3rdparty/fsp/${lib.escapeShellArg fspPackage} ]; then
+          echo "fspPackage: no 3rdparty/fsp/"${lib.escapeShellArg fspPackage} >&2
+          exit 1
+        fi
         find 3rdparty/fsp -maxdepth 1 -name '*FspBinPkg' ! -name ${lib.escapeShellArg fspPackage} -exec rm -r {} +
       ''}
       rm -r $w/SecurityPkg/DeviceSecurity/SpdmLib/libspdm/os_stub/{openssllib,mbedtlslib} \
@@ -144,7 +150,9 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     install -Dm644 -t $out .config
 
-    ifdtool ${lib.optionalString (platform != null) "-p ${lib.escapeShellArg platform}"} -x build/coreboot.rom
+    ifdtool ${
+      lib.optionalString (platform != null) "-p ${lib.escapeShellArg platform}"
+    } -x build/coreboot.rom
     cmp flashregion_0_flashdescriptor.bin ${descriptor}
     install -m644 flashregion_0_flashdescriptor.bin $out/descriptor.bin
     install -m644 flashregion_1_bios.bin $out/bios.bin

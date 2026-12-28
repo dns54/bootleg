@@ -18,7 +18,7 @@ Usage:
   ./build <target> [nix-build-args...]   Build .#<target> into out/<target>/
   ./build nix <args...>                  Run any nix command in the build environment
   ./build shell                          Open an interactive shell with nix
-  ./build clean                          Remove out/ and the container nix volume
+  ./build clean                          Remove out/ and the container nix volumes
 
 Targets:
 EOF
@@ -289,9 +289,15 @@ cmd_clean() {
     rm -rf "$root/out"
   fi
   if rt=$(container_runtime 2>/dev/null); then
-    if "$rt" volume inspect "$NIX_VOLUME" >/dev/null 2>&1; then
-      "$rt" volume rm "$NIX_VOLUME" >/dev/null
+    if ! volumes=$("$rt" volume ls -q 2>/dev/null); then
+      printf 'warning: %s is not running, so its Nix volumes were not removed\n' "$rt" >&2
+      return 0
     fi
+    for volume in $volumes; do
+      case $volume in
+        bootleg-nix-*) "$rt" volume rm "$volume" >/dev/null ;;
+      esac
+    done
   fi
 }
 

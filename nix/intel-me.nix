@@ -46,6 +46,7 @@ runCommand "me-${platform}${lib.optionalString (deguardDelta != null) "-${deguar
     ]
     ++ donor.nativeBuildInputs
     ++ lib.optional (deguardDelta != null) deguard;
+    passthru.donor = donor.src;
   }
   (
     donor.unpack donor.src

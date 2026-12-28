@@ -24,7 +24,7 @@ Other subcommands:
 | `./build <target> [args...]` | Build `.#<target>` into `out/<target>/` |
 | `./build nix <args...>` | Run any `nix` command (e.g. `./build nix flake show`, `./build nix flake update`) |
 | `./build shell` | Open an interactive shell with `nix` |
-| `./build clean` | Remove `out/` and the cached container Nix volume |
+| `./build clean` | Remove `out/` and the container Nix volumes, including those of older Nix versions |
 
 On `x86_64-linux` with Nix already installed, `./build` uses local Nix directly (set
 `BOOTLEG_CONTAINER=1` to force the container, or `CONTAINER_RUNTIME=podman` to pick a runtime).
@@ -57,9 +57,11 @@ Each `boards/<board>/` has two outputs.
 
 ## Full image
 
-- Pulls the cached ME-less build from `bootleg.cachix.org` (the flake's `nixConfig`; Nix asks
-  before using it unless you pass `--accept-flake-config`, which `./build` enables automatically)
-- Fetches the ME donor
+- Pulls the cached ME-less build and most sources from `bootleg.cachix.org` (the flake's
+  `nixConfig`; Nix asks before using it unless you pass `--accept-flake-config`, which `./build`
+  enables automatically)
+- Fetches coreboot's source, deguard and the ME donor from their own servers. They and the full
+  image contain Intel ME firmware or settings, so they aren't cached
 - Runs me_cleaner and deguard
 - Checks: ME hash, all regions (`descriptor`, `bios`, `intel_me`), and descriptor locks (verified when building the descriptor)
 
