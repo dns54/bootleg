@@ -71,14 +71,14 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  src/mainboard/dell/sklkbl_desktops/Makefile.mk                         |    1 +
  src/mainboard/dell/sklkbl_desktops/cfr.c                               |   78 +++++++++++++++++++++++++++++++++++++++-
- src/mainboard/dell/sklkbl_desktops/diag.c                              |  135 ++++++++++++++++++++++++++++++++++++++++
+ src/mainboard/dell/sklkbl_desktops/diag.c                              |  136 ++++++++++++++++++++++++++++++++++++++++
  src/mainboard/dell/sklkbl_desktops/diag.h                              |   30 ++++++++++++++++++++++++++++++
  src/mainboard/dell/sklkbl_desktops/intrusion.h                         |   12 ++++++++++++
- src/mainboard/dell/sklkbl_desktops/ramstage.c                          |   94 +++++++++++++++++++++++++++++++++++++++-
+ src/mainboard/dell/sklkbl_desktops/ramstage.c                          |   95 +++++++++++++++++++++++++++++++++++++++-
  src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c |    1 +
  src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c   |    5 ++++-
  src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c   |    6 ++++++
- 9 files changed, 359 insertions(+), 3 deletions(-)
+ 9 files changed, 361 insertions(+), 3 deletions(-)
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.c
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.h
  create mode 100644 src/mainboard/dell/sklkbl_desktops/intrusion.h
@@ -214,7 +214,7 @@ new file mode 100644
 index 00000000..8ba47bb6
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/diag.c
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,136 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#define __SIMPLE_DEVICE__
@@ -226,6 +226,7 @@ index 00000000..8ba47bb6
 +#include <device/azalia_device.h>
 +#endif
 +#include <device/pci_ops.h>
++#include <device/pnp_ops.h>
 +#include <pc80/i8254.h>
 +#include <soc/iomap.h>
 +#include <soc/pci_devs.h>
@@ -415,11 +416,12 @@ index 3f400f82..b3dc46c0 100644
  #include <acpi/acpi_gnvs.h>
  #include <acpi/acpigen.h>
  #include <bootstate.h>
-@@ -10,8 +11,11 @@
+@@ -10,8 +11,12 @@
  #include <cpu/x86/msr.h>
  #include <halt.h>
  #include <intelblocks/pmclib.h>
 +#include <intelblocks/tco.h>
++#include <device/pnp_ops.h>
  #include <option.h>
 +#include <security/tpm/tspi.h>
  #include <soc/gpio.h>
@@ -427,7 +429,7 @@ index 3f400f82..b3dc46c0 100644
  #include <soc/pci_devs.h>
  #include <soc/pm.h>
  #include <soc/pmc.h>
-@@ -19,7 +23,9 @@
+@@ -19,7 +24,9 @@
  #include <soc/soc_chip.h>
  #include <static.h>
  #include "../../../include/variant/gpio.h"
@@ -437,7 +439,7 @@ index 3f400f82..b3dc46c0 100644
  
  void mainboard_silicon_init_params(FSP_SIL_UPD *params)
  {
-@@ -608,6 +614,92 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
+@@ -608,6 +615,92 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
  		AZALIA_PIN_CFG(0, 0x14, AZALIA_PIN_CFG_NC(0)),
  	};
  

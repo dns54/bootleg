@@ -468,7 +468,7 @@ index 1b9618c0..0c42b9dc 100644
 +
 +	size_t size_diff =
 +		(old_alg_count - new_alg_count) * sizeof(tclt->header.digest_sizes[0]);
-+	if (size_diff > UINT16_MAX - old_max || le32toh(hdr->event_size) < size_diff) {
++	if (size_diff > (size_t)(UINT16_MAX - old_max) || le32toh(hdr->event_size) < size_diff) {
 +		printk(BIOS_WARNING, "TPM LOG: log header/offset overflow, leaving as is\n");
 +		return;
 +	}
