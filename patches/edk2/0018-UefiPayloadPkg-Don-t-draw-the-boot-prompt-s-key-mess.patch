@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 00:00:05 +0200
-Subject: [PATCH 18/25] UefiPayloadPkg: Don't draw the boot prompt's key
+Subject: [PATCH 18/46] UefiPayloadPkg: Don't draw the boot prompt's key
  messages over setup
 
 The boot prompt's key handlers stay registered for the rest of the
@@ -23,15 +23,16 @@ With Auto Boot Time-out set to 0, the handlers also drew over the boot
 loader: PlatformBootManagerWaitCallback (0) removes them, but BdsWait()
 only calls it with a non-zero time-out. MrChromebox's f371c04dfc skips
 the prompt in that case but leaves the handlers registered, so remove
-them there too.
+them there too. Forget their handles once they are unregistered, and
+don't draw the prompt when Esc or Enter was already pressed.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c |   50 +++++++++++++++++++++++++++++++++-------
- 1 file changed, 41 insertions(+), 9 deletions(-)
+ .../PlatformBootManager.c                     | 64 ++++++++++++++++---
+ 1 file changed, 55 insertions(+), 9 deletions(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 04c77bf6..a1d2c552 100644
+index 0866e1f2..35483b08 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 @@ -10,6 +10,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -42,20 +43,30 @@ index 04c77bf6..a1d2c552 100644
  
  /**
    Signal EndOfDxe event and install SMM Ready to lock protocol.
-@@ -303,6 +304,12 @@ PlatformUnregisterBootManagerEntryNotifyCallback (
+@@ -300,9 +301,22 @@ PlatformUnregisterBootManagerEntryNotifyCallback (
+     Status = SimpleEx->UnregisterKeyNotify (SimpleEx, BootManagerEntryNotifyHandle1);
+     Status = SimpleEx->UnregisterKeyNotify (SimpleEx, BootManagerEntryNotifyHandle2);
+     Status = SimpleEx->UnregisterKeyNotify (SimpleEx, BootManagerContinueNotifyHandle);
++    //
++    // This can run again, and another driver may have got the freed handles.
++    //
++    BootManagerEntryNotifyHandle1   = NULL;
++    BootManagerEntryNotifyHandle2   = NULL;
++    BootManagerContinueNotifyHandle = NULL;
    }
  }
  
 +//
-+// The boot prompt is on screen. The key handlers stay registered in setup, so they draw only
-+// while this is set: until the first Esc or Enter, or until the firmware goes to setup.
++// The boot prompt is on screen or still to come. The key handlers stay registered in setup, so
++// they draw only while this is set: until the first Esc or Enter, or until the firmware goes to
++// setup.
 +//
 +STATIC BOOLEAN  mBootPrompt = TRUE;
 +
  EFI_STATUS
  EFIAPI
  BootManagerContinueNotifyCallback (
-@@ -313,7 +320,10 @@ BootManagerContinueNotifyCallback (
+@@ -313,7 +327,10 @@ BootManagerContinueNotifyCallback (
    // The user chose to boot directly, so clear the boot prompt text just like
    // when entering the Boot Manager Menu.
    //
@@ -67,7 +78,7 @@ index 04c77bf6..a1d2c552 100644
  
    return EFI_SUCCESS;
  }
-@@ -327,16 +337,10 @@ BootManagerEntryNotifyCallback (
+@@ -327,16 +344,10 @@ BootManagerEntryNotifyCallback (
    EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Black;
    EFI_GRAPHICS_OUTPUT_BLT_PIXEL  White;
  
@@ -85,7 +96,7 @@ index 04c77bf6..a1d2c552 100644
      BootLogoUpdateProgress (
        White,
        Black,
-@@ -345,7 +349,7 @@ BootManagerEntryNotifyCallback (
+@@ -345,7 +356,7 @@ BootManagerEntryNotifyCallback (
        0,
        0
        );
@@ -94,7 +105,7 @@ index 04c77bf6..a1d2c552 100644
    }
  
    return EFI_SUCCESS;
-@@ -661,6 +665,9 @@ PlatformBootManagerAfterConsole (
+@@ -678,6 +689,9 @@ PlatformBootManagerAfterConsole (
    EFI_GRAPHICS_OUTPUT_BLT_PIXEL  White;
    EFI_STATUS                     Status;
    BOOLEAN                        Alert;
@@ -104,7 +115,7 @@ index 04c77bf6..a1d2c552 100644
  
    Black.Blue = Black.Green = Black.Red = Black.Reserved = 0;
    White.Blue = White.Green = White.Red = White.Reserved = 0xFF;
-@@ -744,10 +751,32 @@ PlatformBootManagerAfterConsole (
+@@ -728,10 +742,39 @@ PlatformBootManagerAfterConsole (
  
    Alert = BootAlertsShow ();
  
@@ -134,10 +145,17 @@ index 04c77bf6..a1d2c552 100644
    if (PcdGet16 (PcdPlatformBootTimeOut) == 0) {
 +    mBootPrompt = FALSE;
 +    PlatformUnregisterBootManagerEntryNotifyCallback ();
++    return;
++  }
++
++  //
++  // Esc or Enter was already pressed.
++  //
++  if (!mBootPrompt) {
      return;
    }
  
-@@ -833,6 +862,9 @@ PlatformBootManagerUnableToBoot (
+@@ -817,6 +860,9 @@ PlatformBootManagerUnableToBoot (
      return;
    }
  

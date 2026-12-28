@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Maxime Allanic <7780671+maximeallanic@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 20:57:46 +0100
+Subject: [PATCH 27/46] UefiPayloadPkg/SmmStoreFvb: Free the FV header on
+ allocation failure
+
+ValidateFvHeader() allocates the firmware volume header, then allocates
+a second buffer for the variable store header. When the second
+allocation fails the function returns without freeing the first one.
+Free it.
+
+Signed-off-by: Maxime Allanic <maxime@allanic.me>
+Link: https://github.com/tianocore/edk2/commit/43497f7c1a7e11e3b799fea6d1c847424b22753e
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c b/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
+index dd7cf000a8..fa23b0161a 100644
+--- a/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
++++ b/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
+@@ -266,6 +266,7 @@ ValidateFvHeader (
+   BufferSizeRequested = sizeof (VARIABLE_STORE_HEADER);
+   VariableStoreHeader = (VARIABLE_STORE_HEADER *)AllocatePool (BufferSizeRequested);
+   if (!VariableStoreHeader) {
++    FreePool (FwVolHeader);
+     return EFI_OUT_OF_RESOURCES;
+   }
+ 

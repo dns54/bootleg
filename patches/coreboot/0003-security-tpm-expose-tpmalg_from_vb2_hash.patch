@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Sun, 8 Jun 2025 21:22:40 +0300
-Subject: [PATCH 03/26] security/tpm: expose tpmalg_from_vb2_hash()
+Subject: [PATCH 03/28] security/tpm: expose tpmalg_from_vb2_hash()
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit

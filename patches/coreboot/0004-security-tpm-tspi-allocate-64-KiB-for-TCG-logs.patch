@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Thu, 17 Jul 2025 00:27:02 +0300
-Subject: [PATCH 04/26] security/tpm/tspi: allocate 64 KiB for TCG logs
+Subject: [PATCH 04/28] security/tpm/tspi: allocate 64 KiB for TCG logs
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit

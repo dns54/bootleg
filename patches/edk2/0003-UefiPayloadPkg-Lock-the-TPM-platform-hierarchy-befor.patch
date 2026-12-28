@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 03:54:03 +0200
-Subject: [PATCH 03/25] UefiPayloadPkg: Lock the TPM platform hierarchy before
+Subject: [PATCH 03/46] UefiPayloadPkg: Lock the TPM platform hierarchy before
  boot
 
 The platform hierarchy belongs to the firmware. Without a password, the

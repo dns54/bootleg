@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Micha=C5=82=20=C5=BBygowski?= <michal.zygowski@3mdeb.com>
 Date: Sun, 22 Mar 2026 23:15:47 +0100
-Subject: [PATCH 12/26] security/tpm/Kconfig: Fix TPM 1.2 log only digest
+Subject: [PATCH 12/28] security/tpm/Kconfig: Fix TPM 1.2 log only digest
  algorithms
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -23,11 +23,11 @@ Link: https://github.com/Dasharo/coreboot/commit/ce660455c1575b6f8a3a09524e9d0a1
 [Deividas Nastajus: also select TPM_HASH_SHA1 for TPM_LOG_TCG and drop redundant !TPM_LOG_TPM1 depends]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/Kconfig |    9 ++++++++-
+ src/security/tpm/Kconfig | 9 ++++++++-
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index ae6dbe7d..b216a7d2 100644
+index ea80f54f..59ab1073 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
 @@ -103,11 +103,13 @@ config TPM_LOG_CB
@@ -44,7 +44,7 @@ index ae6dbe7d..b216a7d2 100644
  	help
  	  Log per TPM 1.2 specification.
  	  See "TCG PC Client Specific Implementation Specification for Conventional BIOS".
-@@ -120,18 +122,23 @@ config TPM_LOG_TPM2
+@@ -120,11 +122,16 @@ config TPM_LOG_TPM2
  
  endchoice
  
@@ -62,10 +62,3 @@ index ae6dbe7d..b216a7d2 100644
  config TPM_HASH_SHA256
  	bool "SHA256 PCR hashing"
  	default y if TPM2
- config TPM_HASH_SHA384
- 	bool "SHA384 PCR hashing"
- config TPM_HASH_SHA512
- 	bool "SHA512 PCR hashing"
- 
- endif
- 

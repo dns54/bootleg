@@ -58,6 +58,9 @@ nix build .#optiplex-3050
 
 ## Setup menu
 
+With both the front and the rear USB ports disabled, a USB keyboard can't open setup anymore. To get
+back in, write the full image again.
+
 | Menu | Form | Options (default) |
 |---|---|---|
 | System Features | Security Options | BIOS Lock (on) |

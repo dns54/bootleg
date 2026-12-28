@@ -4,6 +4,8 @@
 
 This page covers the first install. Later updates go through capsules: [updates.md](updates.md).
 
+Writing the full image resets the setup options, the Secure Boot keys and the boot entries.
+
 The jumper, the chip location and disassembly are on the board's page.
 
 ## Before you start
@@ -16,7 +18,7 @@ The jumper, the chip location and disassembly are on the board's page.
 
 - If reflashing from bootleg, turn **BIOS Lock** off in setup (`System Configuration → System Features → Security Options`); stock vendor firmware doesn't have this setting
 - Unlock the flash with the board's service jumper (descriptor override)
-- Boot Linux without kernel lockdown (lockdown blocks flashprog)
+- Boot Linux without kernel lockdown (lockdown blocks flashprog), with `iomem=relaxed` on the kernel command line
 - Back up the current ROM **after** unlocking (while locked on stock firmware, the ME region is unreadable and a backup taken without the jumper cannot recover the board). Read it twice, verify flashprog reports no unreadable regions, and compare the two reads:
 
 ```sh

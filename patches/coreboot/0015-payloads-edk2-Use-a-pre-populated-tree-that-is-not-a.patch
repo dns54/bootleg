@@ -1,27 +1,29 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 9 Nov 2026 23:56:30 +0200
-Subject: [PATCH 15/26] payloads/edk2: Use a pre-populated tree that is not a
+Subject: [PATCH 15/28] payloads/edk2: Use a pre-populated tree that is not a
  git checkout
 
 The EDK2 rule always fetches and checks out a git revision, which
 fails in sandboxed builds without network access, such as Nix. If
-the tree in the workspace has no .git, use it as is.
+the tree in the workspace has no .git, use it as is, unless it is empty,
+as a failed clone leaves it.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- payloads/external/edk2/git_obtain.bash | 5 +++++
- 1 file changed, 5 insertions(+)
+ payloads/external/edk2/git_obtain.bash | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
 diff --git a/payloads/external/edk2/git_obtain.bash b/payloads/external/edk2/git_obtain.bash
-index 384a6e9684b..dec3e075f3e 100755
+index 384a6e9684b..b36d9ac6be3 100755
 --- a/payloads/external/edk2/git_obtain.bash
 +++ b/payloads/external/edk2/git_obtain.bash
-@@ -20,6 +20,11 @@ REMOTE="$1"
+@@ -20,6 +20,12 @@ REMOTE="$1"
  DEST="$2"
  REF="$3"
  
-+if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
++# An empty directory is what a failed clone leaves behind
++if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ] && [ -n "$(ls -A "$DEST")" ]; then
 +	echo "Using $DEST as is, it is not a git checkout"
 +	exit 0
 +fi

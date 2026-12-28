@@ -35,8 +35,8 @@ SCH555x PWM configuration registers select the mode, 0b011 is full
 speed (the same registers older Dell SCH5545 boards use). PWMs that
 Dell's table disables are left alone.
 
-PCIe clock PM barely matters here, since no root port has CLKREQ
-wired, but the common ASPM and L1 substates objects depend on it.
+PCIe clock PM only matters for the M.2 SSD slot, the one root port with
+CLKREQ wired, but the common ASPM and L1 substates objects depend on it.
 L1 substates have no effect while ASPM is disabled.
 
 Left out on purpose: the iGPU toggle (these boards have no other

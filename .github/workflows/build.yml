@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      uncached: ${{ steps.full.outputs.paths }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
@@ -28,6 +30,8 @@ jobs:
         with:
           name: bootleg
           authToken: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          # The default installs whatever version is current; use the one from flake.lock.
+          installCommand: nix profile install --inputs-from . nixpkgs#cachix
       # If its daemon doesn't run, the action uploads every new store path when the job ends, also what
       # we can't redistribute. Stop while there is none.
       - name: Check that the Cachix daemon runs
@@ -39,31 +43,28 @@ jobs:
       # Nor deguard: the license of its vendor ME settings is unclear.
       - name: Cache the sources
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash # with pipefail
         run: |
           nix flake archive --json | jq -r '.inputs | .edk2.path, .microcode.path' |
             xargs cachix push bootleg
       # The ME donor, the ME and the full image can't be redistributed either: build them without
-      # the hook that pushes to Cachix, and make sure that none of them is there.
+      # the hook that pushes to Cachix. The publish job makes sure that none of them is there.
       - name: Full image
+        id: full
         run: |
           paths=$(nix build -L --no-link --print-out-paths --option post-build-hook '' \
             .#optiplex-3050 .#optiplex-3050.me .#optiplex-3050.me.donor)
-          for p in $paths; do
-            hash=$(basename "$p" | cut -d- -f1)
-            code=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://bootleg.cachix.org/$hash.narinfo")
-            if [ "$code" != 404 ]; then
-              echo "::error::expected 404 from Cachix for $p, got $code"
-              exit 1
-            fi
-          done
+          echo "paths=$(echo "$paths" | xargs)" >> "$GITHUB_OUTPUT"
 
-  release:
+  sign:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Holds CAPSULE_SIGNER. Only main can use it.
     environment: release
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.new }}
     steps:
       # Pinned to commits: this job holds the capsule signing key.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -93,11 +94,45 @@ jobs:
             nixpkgs#gnugrep nixpkgs#libjcat nixpkgs#gcab nixpkgs#zstd nixpkgs#python3 \
             nixpkgs#openssl nixpkgs#jq nixpkgs#gnutar nixpkgs#xz \
             -c .github/release.sh optiplex-3050
-      - name: Publish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.version.outputs.new
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only publish when the lint, the full image and the signed capsule are all fine.
+  publish:
+    needs: [build, sign]
+    if: needs.sign.outputs.version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Here and not in the build job, whose Cachix daemon uploads until the job ends.
+      - name: Check that the Intel ME is not in the cache
+        env:
+          PATHS: ${{ needs.build.outputs.uncached }}
+        run: |
+          [ -n "$PATHS" ]
+          for p in $PATHS; do
+            hash=$(basename "$p" | cut -d- -f1)
+            code=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://bootleg.cachix.org/$hash.narinfo")
+            if [ "$code" != 404 ]; then
+              echo "::error::expected 404 from Cachix for $p, got $code"
+              exit 1
+            fi
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.new }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.sign.outputs.version }}
         run: |
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "bootleg $VERSION" \
             --notes "Built from $GITHUB_SHA." \

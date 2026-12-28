@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 00:42:00 +0200
-Subject: [PATCH 15/25] UefiPayloadPkg: Show POST alerts at boot
+Subject: [PATCH 15/46] UefiPayloadPkg: Show POST alerts at boot
 
 Show the problems found before boot as Dell-style alerts on the screen
 and the serial console, without stopping the boot:

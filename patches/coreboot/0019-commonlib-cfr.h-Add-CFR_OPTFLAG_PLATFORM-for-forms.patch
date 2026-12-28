@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 22:44:09 +0200
-Subject: [PATCH 19/26] commonlib/cfr.h: Add CFR_OPTFLAG_PLATFORM for forms
+Subject: [PATCH 19/28] commonlib/cfr.h: Add CFR_OPTFLAG_PLATFORM for forms
 
 A setup menu mixes options for the firmware itself (security, boot
 sources, console) with options for the machine's hardware (CPU,

@@ -75,8 +75,12 @@ measured, and the same flake always builds the same image.
 | edk2 `0022` | FAT: looping directory cluster chain hangs the firmware when a USB stick is plugged in |
 | edk2 `0023` | Authenticode: unchecked content size, out-of-bounds reads in signature checks |
 | edk2 `0019` | Secure Boot stays in Custom mode when booting from setup |
+| edk2 `0045` | Secure Boot: a file chosen on one enroll page could be enrolled into another database |
+| edk2 `0029`, `0032`, `0037`, `0043` | USB: out-of-bounds reads while parsing a device's descriptors |
+| edk2 `0030`, `0031`, `0033`–`0036`, `0040`–`0042` | IPv6 and TFTP: memory errors from malformed packets and options |
 | edk2 `0003` | TPM platform hierarchy left open to the OS |
-| board `0012` | TPM reset from the OS through GPIO (TPM GPIO fail) |
+| board `0012` | TPM reset (TPM GPIO fail) and flash descriptor override from the OS through GPIO |
+| coreboot `0028` | TPM event log doesn't match the PCRs after sleep |
 | coreboot `0018` | Watchdog never resets once SMM is up |
 
 ### Bug fixes
@@ -93,7 +97,11 @@ measured, and the same flake always builds the same image.
 | edk2 `0020` | Secure Boot: enrolling KEK, db, dbx, dbt from a file broken |
 | edk2 `0017` | Nothing to boot: endless logo, no way into setup |
 | edk2 `0009` | Capsules on disk never applied, ESRT reports the old version |
-| edk2 `0010` | ESP of a short-form boot entry not found for capsules |
+| edk2 `0010` | ESP of a short-form boot entry not found for capsules, endless reboots when there is no capsule |
+| edk2 `0026`, `0044` | Setup options and boot entries lost after a flash read error, or never usable again after a damaged header |
+| edk2 `0038` | Secure Boot: endless loop when deleting a signature |
+| edk2 `0046` | Payload depends on the build directory |
+| iPXE `0001` | No network after a warm reboot from Linux on RTL8168G and similar NICs |
 | coreboot `0012` | TPM 1.2 log: no digest compiled in, PCR extend fails |
 | coreboot `0013` | TPM 2.0 log header disagrees with its events |
 | coreboot `0015` | EDK2 build needs network access |
@@ -137,6 +145,7 @@ the licence texts are in `LICENSES/`.
 | Docs, logo (`assets/logo.png`) | CC-BY-4.0 |
 | coreboot and board patches | GPL-2.0-only |
 | EDK2 patches | BSD-2-Clause-Patent |
+| iPXE patches | GPL-2.0-or-later |
 
 The flash descriptor in `boards/*/blobs/` comes from Dell's stock firmware; bootleg doesn't
 license it.

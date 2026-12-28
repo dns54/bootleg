@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 00:10:00 +0200
-Subject: [PATCH 13/25] UefiPayloadPkg: Handle the boot watchdog at ReadyToBoot
+Subject: [PATCH 13/46] UefiPayloadPkg: Handle the boot watchdog at ReadyToBoot
 
 coreboot can arm the Intel PCH TCO timer early in boot, so a hang before
 the first boot attempt resets the system. Add TcoWatchdogDxe, which acts
@@ -25,20 +25,20 @@ nothing if the timer isn't running.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c   |  437 ++++++++++++++++++++++++++++++++++++++++
- UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf |   48 ++++++++++++++++++++++++++++++++++++++++
- UefiPayloadPkg/UefiPayloadPkg.dsc                |    1 +
- UefiPayloadPkg/UefiPayloadPkg.fdf                |    1 +
- 4 files changed, 487 insertions(+)
+ .../TcoWatchdogDxe/TcoWatchdogDxe.c           | 379 ++++++++++++++++++
+ .../TcoWatchdogDxe/TcoWatchdogDxe.inf         |  48 +++
+ UefiPayloadPkg/UefiPayloadPkg.dsc             |   1 +
+ UefiPayloadPkg/UefiPayloadPkg.fdf             |   1 +
+ 4 files changed, 429 insertions(+)
  create mode 100644 UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
  create mode 100644 UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.inf
 
 diff --git a/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
 new file mode 100644
-index 00000000..f265e274
+index 00000000..25bc0350
 --- /dev/null
 +++ b/UefiPayloadPkg/TcoWatchdogDxe/TcoWatchdogDxe.c
-@@ -0,0 +1,437 @@
+@@ -0,0 +1,379 @@
 +/** @file
 +  Handle the boot watchdog that coreboot arms in the Intel PCH TCO timer.
 +
@@ -87,7 +87,6 @@ index 00000000..f265e274
 +STATIC UINTN                     mMenuDepth;
 +STATIC UINTN                     mBootDepth;
 +STATIC EFI_IMAGE_START           mOrigStartImage;
-+STATIC VOID                      *mImageRegistration;
 +STATIC VOID                      *mRscRegistration;
 +STATIC EFI_RSC_HANDLER_PROTOCOL  *mRscHandler;
 +
@@ -314,45 +313,6 @@ index 00000000..f265e274
 +}
 +
 +/**
-+  Halt the timer as soon as the setup or boot manager app is loaded. Launching the boot manager
-+  doesn't signal ReadyToBoot.
-+
-+  @param[in]  Event    The LoadedImage protocol notification.
-+  @param[in]  Context  Unused.
-+**/
-+STATIC
-+VOID
-+EFIAPI
-+OnImageLoaded (
-+  IN EFI_EVENT  Event,
-+  IN VOID       *Context
-+  )
-+{
-+  EFI_HANDLE  Handle;
-+  UINTN       Size;
-+
-+  while (TRUE) {
-+    Size = sizeof (Handle);
-+    if (EFI_ERROR (
-+          gBS->LocateHandle (
-+                 ByRegisterNotify,
-+                 NULL,
-+                 mImageRegistration,
-+                 &Size,
-+                 &Handle
-+                 )
-+          ))
-+    {
-+      return;
-+    }
-+
-+    if (IsMenuImage (Handle)) {
-+      HaltWatchdog ();
-+    }
-+  }
-+}
-+
-+/**
 +  Entry point.
 +
 +  @param[in]  ImageHandle  The image handle.
@@ -369,7 +329,6 @@ index 00000000..f265e274
 +  )
 +{
 +  EFI_STATUS  Status;
-+  EFI_EVENT   ImageEvent;
 +  EFI_EVENT   RscEvent;
 +  EFI_EVENT   ExitBsEvent;
 +  EFI_EVENT   ReadyToBootEvent;
@@ -393,22 +352,9 @@ index 00000000..f265e274
 +    return EFI_SUCCESS;
 +  }
 +
-+  ImageEvent       = NULL;
 +  RscEvent         = NULL;
 +  ExitBsEvent      = NULL;
 +  ReadyToBootEvent = NULL;
-+
-+  ImageEvent = EfiCreateProtocolNotifyEvent (
-+                 &gEfiLoadedImageProtocolGuid,
-+                 TPL_CALLBACK,
-+                 OnImageLoaded,
-+                 NULL,
-+                 &mImageRegistration
-+                 );
-+  if (ImageEvent == NULL) {
-+    Status = EFI_OUT_OF_RESOURCES;
-+    goto ErrorExit;
-+  }
 +
 +  Status = gBS->CreateEventEx (
 +                  EVT_NOTIFY_SIGNAL,
@@ -468,10 +414,6 @@ index 00000000..f265e274
 +
 +  if (ExitBsEvent != NULL) {
 +    gBS->CloseEvent (ExitBsEvent);
-+  }
-+
-+  if (ImageEvent != NULL) {
-+    gBS->CloseEvent (ImageEvent);
 +  }
 +
 +  return Status;

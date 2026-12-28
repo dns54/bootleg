@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 22:37:05 +0200
-Subject: [PATCH 25/25] MdeModulePkg/UefiBootManagerLib: Add network boot
+Subject: [PATCH 25/46] MdeModulePkg/UefiBootManagerLib: Add network boot
  options last with External priority
 
 "Treat network boot paths as external" counts a network boot option (a
@@ -11,7 +11,8 @@ priority it goes to the front of BootOrder, next to USB: with a NIC
 driver, every boot tried PXE on each NIC before the OS.
 
 Add network boot options at the end of BootOrder with external
-priority too, after the disks, as Dell's boot sequence does.
+priority too, after the disks, as Dell's boot sequence does, and add
+fixed disks before the first network option instead of at the end.
 
 Also scan the whole device path. The scan stopped at the first USB
 node, and a USB network adapter's MAC node comes after it, so the
@@ -19,14 +20,80 @@ adapter's PXE options counted as USB and still went first.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c |   21 +++++++++++++--------
- 1 file changed, 13 insertions(+), 8 deletions(-)
+ .../Library/UefiBootManagerLib/BmBoot.c       | 89 ++++++++++++++++---
+ 1 file changed, 75 insertions(+), 14 deletions(-)
 
 diff --git a/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c b/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
-index e6bb88b228..28a994e8c1 100644
+index b982edd0c4..f78fbd2f48 100644
 --- a/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
 +++ b/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
-@@ -2829,6 +2829,7 @@ EfiBootManagerRefreshAllBootOption (
+@@ -2750,6 +2750,65 @@ Exit:
+   return BootOptions;
+ }
+ 
++/**
++  Return whether a device path has a network node.
++
++  @param DevicePath  The device path to check.
++**/
++STATIC
++BOOLEAN
++BmIsNetworkDevicePath (
++  IN  EFI_DEVICE_PATH_PROTOCOL  *DevicePath
++  )
++{
++  EFI_DEVICE_PATH_PROTOCOL  *Node;
++
++  for (Node = DevicePath; (Node != NULL) && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
++    if (DevicePathType (Node) == MESSAGING_DEVICE_PATH) {
++      switch (DevicePathSubType (Node)) {
++        case MSG_MAC_ADDR_DP:
++        case MSG_WIFI_DP:
++        case MSG_IPv4_DP:
++        case MSG_IPv6_DP:
++        case MSG_URI_DP:
++          return TRUE;
++        default:
++          break;
++      }
++    }
++  }
++
++  return FALSE;
++}
++
++/**
++  Return the position of the first network boot option in BootOrder, or -1 (the
++  end) if there is none.
++**/
++STATIC
++UINTN
++BmFirstNetworkBootOption (
++  VOID
++  )
++{
++  EFI_BOOT_MANAGER_LOAD_OPTION  *Options;
++  UINTN                         Count;
++  UINTN                         Index;
++  UINTN                         Position;
++
++  Position = (UINTN)-1;
++  Options  = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
++  for (Index = 0; Index < Count; Index++) {
++    if (BmIsNetworkDevicePath (Options[Index].FilePath)) {
++      Position = Index;
++      break;
++    }
++  }
++
++  EfiBootManagerFreeLoadOptions (Options, Count);
++  return Position;
++}
++
+ /**
+   The function enumerates all boot options, creates them and registers them in the BootOrder variable.
+ **/
+@@ -2884,6 +2943,7 @@ EfiBootManagerRefreshAllBootOption (
      if (EfiBootManagerFindLoadOption (&BootOptions[Index], NvBootOptions, NvBootOptionCount) == -1) {
        UINTN   InsertPosition;
        BOOLEAN IsRemovable;
@@ -34,29 +101,32 @@ index e6bb88b228..28a994e8c1 100644
        EFI_HANDLE  Handle;
        EFI_BLOCK_IO_PROTOCOL  *BlkIo;
        EFI_DEVICE_PATH_PROTOCOL  *TempDevicePath;
-@@ -2839,6 +2840,7 @@ EfiBootManagerRefreshAllBootOption (
+@@ -2892,9 +2952,6 @@ EfiBootManagerRefreshAllBootOption (
+       // Determine if this device is removable (external) or fixed (internal)
+       // Check device path for USB nodes first (USB devices are always external),
        // then check BlockIo RemovableMedia flag
-       //
-       IsRemovable = FALSE;
-+      IsNetwork   = FALSE;
- 
+-      //
+-      IsRemovable = FALSE;
+-
        //
        // Check device path for USB or network nodes - both are external.
-@@ -2850,20 +2852,22 @@ EfiBootManagerRefreshAllBootOption (
+       // USB SSDs may report RemovableMedia=FALSE; PXE/HTTP LoadFile paths have
+@@ -2902,23 +2959,20 @@ EfiBootManagerRefreshAllBootOption (
+       // internal and insert them at the front of BootOrder.
+       //
+       EFI_DEVICE_PATH_PROTOCOL  *Node;
 -      for (Node = BootOptions[Index].FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
++
++      IsNetwork   = BmIsNetworkDevicePath (BootOptions[Index].FilePath);
++      IsRemovable = IsNetwork;
 +      for (Node = BootOptions[Index].FilePath; (Node != NULL) && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
          if (DevicePathType (Node) == MESSAGING_DEVICE_PATH) {
            switch (DevicePathSubType (Node)) {
--            case MSG_USB_DP:
-             case MSG_MAC_ADDR_DP:
-+            case MSG_WIFI_DP:
-             case MSG_IPv4_DP:
-             case MSG_IPv6_DP:
-             case MSG_URI_DP:
-+              IsNetwork   = TRUE;
-+              IsRemovable = TRUE;
-+              break;
-+            case MSG_USB_DP:
+             case MSG_USB_DP:
+-            case MSG_MAC_ADDR_DP:
+-            case MSG_IPv4_DP:
+-            case MSG_IPv6_DP:
+-            case MSG_URI_DP:
 +            case MSG_USB_CLASS_DP:
 +            case MSG_USB_WWID_DP:
                IsRemovable = TRUE;
@@ -71,7 +141,7 @@ index e6bb88b228..28a994e8c1 100644
          }
        }
  
-@@ -2892,8 +2896,9 @@ EfiBootManagerRefreshAllBootOption (
+@@ -2947,8 +3001,15 @@ EfiBootManagerRefreshAllBootOption (
        // Internal priority (1): fixed devices at front (0), removable at end (-1)
        //
        if (BootDevicePriority == 0) {
@@ -79,7 +149,13 @@ index e6bb88b228..28a994e8c1 100644
 -        InsertPosition = IsRemovable ? 0 : (UINTN)-1;
 +        // External priority: external devices at front, internal at end; network boot after the
 +        // disks, as in Dell's boot sequence
-+        InsertPosition = (IsRemovable && !IsNetwork) ? 0 : (UINTN)-1;
++        if (IsNetwork) {
++          InsertPosition = (UINTN)-1;
++        } else if (IsRemovable) {
++          InsertPosition = 0;
++        } else {
++          InsertPosition = BmFirstNetworkBootOption ();
++        }
        } else {
          // Internal priority: internal devices at front, external at end
          InsertPosition = IsRemovable ? (UINTN)-1 : 0;

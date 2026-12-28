@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dhanraj E <dhanraj@labs.digiscrypt.com>
+Date: Tue, 20 Oct 2026 16:13:45 +0530
+Subject: [PATCH 30/46] NetworkPkg/Mtftp4Dxe,Mtftp6Dxe: widen OACK option
+ counter to UINT32
+
+Mtftp4FillOptions and Mtftp6ParsePacketOption count OACK option pairs
+into a UINT8 Num while *Count and the Options allocation are UINT32.
+With 256 or more pairs Num wraps, the counting pass under-reports the
+array size and the fill pass writes Options[-1] before the allocation.
+
+Widen Num to UINT32 so both passes agree, and index Options with Num
+before incrementing it so the bounds check is a plain Num < *Count.
+
+Signed-off-by: Dhanraj E <dhanraj@labs.digiscrypt.com>
+Link: https://github.com/tianocore/edk2/commit/d3c3cf06a94ff8bf91abf3340a09f388d7d5c803
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ NetworkPkg/Mtftp4Dxe/Mtftp4Option.c | 19 +++++++++----------
+ NetworkPkg/Mtftp6Dxe/Mtftp6Option.c | 19 +++++++++----------
+ 2 files changed, 18 insertions(+), 20 deletions(-)
+
+diff --git a/NetworkPkg/Mtftp4Dxe/Mtftp4Option.c b/NetworkPkg/Mtftp4Dxe/Mtftp4Option.c
+index feb8b82fbc..d0d52a3dea 100644
+--- a/NetworkPkg/Mtftp4Dxe/Mtftp4Option.c
++++ b/NetworkPkg/Mtftp4Dxe/Mtftp4Option.c
+@@ -164,11 +164,11 @@ Mtftp4FillOptions (
+   OUT EFI_MTFTP4_OPTION     *Options          OPTIONAL
+   )
+ {
+-  UINT8  *Cur;
+-  UINT8  *Last;
+-  UINT8  Num;
+-  UINT8  *Name;
+-  UINT8  *Value;
++  UINT8   *Cur;
++  UINT8   *Last;
++  UINT32  Num;
++  UINT8   *Name;
++  UINT8   *Value;
+ 
+   Num  = 0;
+   Cur  = (UINT8 *)Packet + MTFTP4_OPCODE_LEN;
+@@ -194,13 +194,12 @@ Mtftp4FillOptions (
+       Cur++;
+     }
+ 
+-    Num++;
+-
+-    if ((Options != NULL) && (Num <= *Count)) {
+-      Options[Num - 1].OptionStr = Name;
+-      Options[Num - 1].ValueStr  = Value;
++    if ((Options != NULL) && (Num < *Count)) {
++      Options[Num].OptionStr = Name;
++      Options[Num].ValueStr  = Value;
+     }
+ 
++    Num++;
+     Cur++;
+   }
+ 
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c
+index 398514dd66..b92367d51d 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c
+@@ -264,11 +264,11 @@ Mtftp6ParsePacketOption (
+   IN     EFI_MTFTP6_OPTION  *Options          OPTIONAL
+   )
+ {
+-  UINT8  *Cur;
+-  UINT8  *Last;
+-  UINT8  Num;
+-  UINT8  *Name;
+-  UINT8  *Value;
++  UINT8   *Cur;
++  UINT8   *Last;
++  UINT32  Num;
++  UINT8   *Name;
++  UINT8   *Value;
+ 
+   Num  = 0;
+   Cur  = (UINT8 *)Packet + MTFTP6_OPCODE_LEN;
+@@ -295,13 +295,12 @@ Mtftp6ParsePacketOption (
+       Cur++;
+     }
+ 
+-    Num++;
+-
+-    if ((Options != NULL) && (Num <= *Count)) {
+-      Options[Num - 1].OptionStr = Name;
+-      Options[Num - 1].ValueStr  = Value;
++    if ((Options != NULL) && (Num < *Count)) {
++      Options[Num].OptionStr = Name;
++      Options[Num].ValueStr  = Value;
+     }
+ 
++    Num++;
+     Cur++;
+   }
+ 

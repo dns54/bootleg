@@ -13,6 +13,7 @@
   inputs,
   edk2,
   bootsplash,
+  patchFiles,
   release,
   rev,
   sourceDate,
@@ -22,6 +23,7 @@
   pname,
   descriptor,
   capsuleCert,
+  corebootRegion,
   platform ? null,
   fspPackage ? null,
 }:
@@ -29,9 +31,6 @@
 let
   version = "${release}+g${rev}";
   corebootVersion = "g${inputs.coreboot.shortRev}";
-  patchFiles =
-    dir:
-    builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (lib.filesystem.listFilesRecursive dir);
 
   source = stdenvNoCC.mkDerivation {
     name = "${pname}-source";
@@ -50,9 +49,14 @@ let
       cp -r ${edk2} $w
       cp -r ${edk2.ipxeSource} ipxe
       cp ${../docs/third-party.md} THIRD-PARTY.md
+      mkdir bootleg
+      cp ${board + "/defconfig"} bootleg/defconfig
+      cp ${bootsplash} bootleg/logo.bmp
+      cp ${capsuleCert} bootleg/capsule-root.pem
       chmod -R u+w .
 
-      rm -r 3rdparty/{amd_blobs,arm-trusted-firmware,qc_blobs,opensbi,stm,blobs} 3rdparty/vboot/tests
+      rm -r 3rdparty/{amd_blobs,arm-trusted-firmware,qc_blobs,opensbi,stm,blobs,intel-sec-tools} \
+        3rdparty/vboot/tests
       ${lib.optionalString (fspPackage != null) ''
         if [ ! -d 3rdparty/fsp/${lib.escapeShellArg fspPackage} ]; then
           echo "fspPackage: no 3rdparty/fsp/"${lib.escapeShellArg fspPackage} >&2
@@ -91,11 +95,22 @@ let
     coreboot-utils
   ];
 
-  boardConfig = ''
-    install -m644 ${board + "/defconfig"} .config
-    cp ${bootsplash} logo.bmp
-    echo 'CONFIG_EDK2_BOOTSPLASH_FILE="logo.bmp"' >> .config
-    echo 'CONFIG_DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT="${capsuleCert}"' >> .config
+  # A renamed option would silently fall back to its default, such as EDK2's public test key for the
+  # capsule certificate, so fail when olddefconfig drops a line.
+  configure = extraConfig: ''
+    cat bootleg/defconfig - > wanted.config <<'EOF'
+    CONFIG_EDK2_BOOTSPLASH_FILE="bootleg/logo.bmp"
+    CONFIG_EDK2_TAG_OR_REV="${inputs.edk2.rev}"
+    CONFIG_DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT="${capsuleCert}"
+    ${extraConfig}
+    EOF
+    cp wanted.config .config
+    make olddefconfig
+    if dropped=$(grep -E '^(CONFIG_|# CONFIG_.* is not set$)' wanted.config | grep -vxF -f .config); then
+      echo "olddefconfig dropped these lines:" >&2
+      echo "$dropped" >&2
+      exit 1
+    fi
   '';
 
   payload = stdenvNoCC.mkDerivation {
@@ -104,7 +119,7 @@ let
     strictDeps = true;
     inherit depsBuildBuild;
     postPatch = "patchShebangs util payloads/external/edk2/git_obtain.bash payloads/external/edk2/workspace/mrchromebox/BaseTools";
-    configurePhase = boardConfig + "make olddefconfig";
+    configurePhase = configure "";
     buildPhase = "make build/UEFIPAYLOAD.fd";
     installPhase = "cp build/UEFIPAYLOAD.fd $out";
   };
@@ -127,18 +142,12 @@ stdenvNoCC.mkDerivation {
 
   configurePhase = ''
     runHook preConfigure
-    ${boardConfig}
     export SOURCE_DATE_EPOCH=${toString sourceDate}
-    printf 'CONFIG_DRIVERS_EFI_MAIN_FW_VERSION=0x%x\n' ${release} >> .config
-    echo 'CONFIG_LOCALVERSION="bootleg ${version}"' >> .config
-    echo 'CONFIG_PAYLOAD_FILE="${payload}"' >> .config
-    make olddefconfig
-
-    if dropped=$(grep -E '^(CONFIG_|# CONFIG_.* is not set$)' ${board + "/defconfig"} | grep -vxF -f .config); then
-      echo "olddefconfig dropped these defconfig lines:" >&2
-      echo "$dropped" >&2
-      exit 1
-    fi
+    ${configure ''
+      CONFIG_DRIVERS_EFI_MAIN_FW_VERSION=0x${lib.toLower (lib.toHexString (lib.toIntBase10 release))}
+      CONFIG_LOCALVERSION="bootleg ${version}"
+      CONFIG_PAYLOAD_FILE="${payload}"
+    ''}
     runHook postConfigure
   '';
 
@@ -154,6 +163,9 @@ stdenvNoCC.mkDerivation {
       lib.optionalString (platform != null) "-p ${lib.escapeShellArg platform}"
     } -x build/coreboot.rom
     cmp flashregion_0_flashdescriptor.bin ${descriptor}
+    # A capsule can't change the flash layout: installed machines keep the old one.
+    cbfstool build/coreboot.rom layout | tee layout.txt
+    grep -q "^'COREBOOT' (.*size ${toString corebootRegion.size}, offset ${toString corebootRegion.offset})" layout.txt
     install -m644 flashregion_0_flashdescriptor.bin $out/descriptor.bin
     install -m644 flashregion_1_bios.bin $out/bios.bin
 

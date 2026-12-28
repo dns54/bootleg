@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 16 Dec 2025 01:05:58 +0200
-Subject: [PATCH 11/26] security/tpm: detect and use all active PCR banks
+Subject: [PATCH 11/28] security/tpm: detect and use all active PCR banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -33,21 +33,31 @@ Upstream-Status: Pending
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/8da4c77da1eba7145ea4ffd13e12e034357d8952
-[Deividas Nastajus: tpm_log_align_with_tpm() declared in tspi.h by hand; tpm2_log_startup_locality() left out, nothing calls it; hardened get_pcr_banks_info() and tpm2_log_align_with_tpm() bounds/warning rate-limiting]
+[Deividas Nastajus: tpm_log_align_with_tpm() declared in tspi.h by hand; tpm2_log_startup_locality() left out, nothing calls it; hardened get_pcr_banks_info() and tpm2_log_align_with_tpm() bounds/warning rate-limiting; don't query the TPM before tpm_setup() has started it; TPM_LOG_TPM2 depends on TPM2]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/Kconfig         |   18 ++++++++----------
- src/security/tpm/tspi.h          |   47 ++++++++++++++++++----------------------
- src/security/tpm/tspi/crtm.c     |    7 +++++++
- src/security/tpm/tspi/log-tpm2.c |  297 +++++++++++++++++++++++++++++++++++++++-
- src/security/tpm/tspi/logs.h     |    2 ++
- 5 files changed, 329 insertions(+), 42 deletions(-)
+ src/security/tpm/Kconfig         |  20 +-
+ src/security/tpm/tspi.h          |  47 +++--
+ src/security/tpm/tspi/crtm.c     |   7 +
+ src/security/tpm/tspi/crtm.h     |   3 +
+ src/security/tpm/tspi/log-tpm2.c | 304 ++++++++++++++++++++++++++++++-
+ src/security/tpm/tspi/logs.h     |   2 +
+ src/security/tpm/tspi/tspi.c     |  11 +-
+ 7 files changed, 348 insertions(+), 46 deletions(-)
 
 diff --git a/src/security/tpm/Kconfig b/src/security/tpm/Kconfig
-index cb6491e1..ae6dbe7d 100644
+index cb6491e1..ea80f54f 100644
 --- a/src/security/tpm/Kconfig
 +++ b/src/security/tpm/Kconfig
-@@ -120,22 +120,20 @@ config TPM_LOG_TPM2
+@@ -113,29 +113,27 @@ config TPM_LOG_TPM1
+ 	  See "TCG PC Client Specific Implementation Specification for Conventional BIOS".
+ config TPM_LOG_TPM2
+ 	bool "TPM 2.0 format"
+-	depends on TPM1 || TPM2
++	depends on TPM2
+ 	help
+ 	  Log per TPM 2.0 specification.
+ 	  See "TCG PC Client Platform Firmware Profile Specification".
  
  endchoice
  
@@ -79,10 +89,10 @@ index cb6491e1..ae6dbe7d 100644
  config TPM_MEASURED_BOOT_INIT_BOOTBLOCK
  	bool
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index 4d09aa72..7918b6c5 100644
+index cb012ffc..bc42175a 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -41,36 +41,20 @@ static inline bool tpm_log_use_tpm2_format(void)
+@@ -40,36 +40,20 @@ static inline bool tpm_log_use_tpm2_format(void)
  }
  
  /**
@@ -127,7 +137,7 @@ index 4d09aa72..7918b6c5 100644
  }
  
  /**
-@@ -178,6 +162,15 @@ static inline void tpm_log_add_table_entry(const char *name, const uint32_t pcr,
+@@ -177,6 +161,15 @@ static inline void tpm_log_add_table_entry(const char *name, const uint32_t pcr,
  		tpm2_log_add_table_entry(name, pcr, digests);
  }
  
@@ -143,7 +153,7 @@ index 4d09aa72..7918b6c5 100644
  /**
   * Dump TPM log entries on console
   */
-@@ -234,10 +227,10 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
+@@ -233,10 +226,10 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
   * This is a list of supported digests to be used in loops.
   */
  static const enum vb2_hash_algorithm enabled_tpm_algs[] __maybe_unused = {
@@ -156,7 +166,7 @@ index 4d09aa72..7918b6c5 100644
  	VB2_HASH_SHA256,
  #endif
  #if CONFIG(TPM_HASH_SHA384)
-@@ -248,6 +241,8 @@ static const enum vb2_hash_algorithm enabled_tpm_algs[] __maybe_unused = {
+@@ -247,6 +240,8 @@ static const enum vb2_hash_algorithm enabled_tpm_algs[] __maybe_unused = {
  #endif
  };
  
@@ -166,7 +176,7 @@ index 4d09aa72..7918b6c5 100644
  	       "Marshalling code of TSS 2.0 can't accommodate all enabled hashes.");
  
 diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
-index 450a8158..765ca03e 100644
+index a524b957..38e00daa 100644
 --- a/src/security/tpm/tspi/crtm.c
 +++ b/src/security/tpm/tspi/crtm.c
 @@ -215,6 +215,13 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
@@ -183,11 +193,35 @@ index 450a8158..765ca03e 100644
  	printk(BIOS_DEBUG, "TPM: Write digests cached in TPM log to PCR\n");
  	i = 0;
  	while (!tpm_log_get(i++, &pcr, digests, &event_name)) {
+diff --git a/src/security/tpm/tspi/crtm.h b/src/security/tpm/tspi/crtm.h
+index f8a6d002..4048d919 100644
+--- a/src/security/tpm/tspi/crtm.h
++++ b/src/security/tpm/tspi/crtm.h
+@@ -14,6 +14,9 @@
+  */
+ tpm_result_t tspi_measure_cache_to_pcr(void);
+ 
++/* Whether tpm_setup() has started the TPM in this stage. */
++bool tspi_tpm_started(void);
++
+ /* Start the pre-RAM TPM log on its first use in the bootblock. */
+ void tspi_log_init_once(void);
+ 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 1b9618c0..0c42b9dc 100644
+index 1b4dd837..d8f0c6c9 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
-@@ -29,11 +29,50 @@ struct log_event {
+@@ -5,8 +5,7 @@
+  * rather then using coreboot-specific log format.
+  *
+  * First entry is in TPM1.2 format and serves as a header, the rest are in
+- * a newer (agile) format which supports SHA256 and multiple hashes, but we
+- * store only one hash.
++ * a newer (agile) format with one hash per active PCR bank.
+  *
+  * This is defined in "TCG EFI Protocol Specification".
+  */
+@@ -29,11 +28,50 @@ struct log_event {
  	uint32_t pcr;
  	uint32_t event_type;
  	uint32_t digest_count;
@@ -239,7 +273,7 @@ index 1b9618c0..0c42b9dc 100644
  /* Assumes tclt->header.num_of_algorithms is already set to its final value. */
  static struct tpm_2_log_bottom *get_log_bottom(const struct tpm_2_log_table *tclt)
  {
-@@ -47,6 +86,89 @@ static struct tpm_2_log_bottom *get_log_bottom(const struct tpm_2_log_table *tcl
+@@ -47,6 +85,93 @@ static struct tpm_2_log_bottom *get_log_bottom(const struct tpm_2_log_table *tcl
  	return (struct tpm_2_log_bottom *)p;
  }
  
@@ -266,6 +300,10 @@ index 1b9618c0..0c42b9dc 100644
 +		initialized = true;
 +		return &info;
 +	}
++
++	/* Until then it only answers with an error. */
++	if (CONFIG(TPM_INIT_RAMSTAGE) && !tspi_tpm_started())
++		return &info;
 +
 +	tpm_result_t rc = tlcl_lib_init();
 +	if (rc != TPM_SUCCESS) {
@@ -329,7 +367,7 @@ index 1b9618c0..0c42b9dc 100644
  static size_t get_log_footprint(const struct tpm_2_log_table *tclt)
  {
  	return sizeof(*tclt) +
-@@ -62,7 +184,9 @@ void *tpm2_log_cbmem_init(void)
+@@ -62,7 +187,9 @@ void *tpm2_log_cbmem_init(void)
  		return tclt;
  
  	if (ENV_HAS_CBMEM) {
@@ -339,7 +377,7 @@ index 1b9618c0..0c42b9dc 100644
  		struct tpm_2_log_bottom *bottom;
  
  		tclt = cbmem_find(CBMEM_ID_TPM2_TCG_LOG);
-@@ -73,12 +197,14 @@ void *tpm2_log_cbmem_init(void)
+@@ -73,12 +200,14 @@ void *tpm2_log_cbmem_init(void)
  		if (!tclt)
  			return NULL;
  
@@ -355,7 +393,7 @@ index 1b9618c0..0c42b9dc 100644
  					  1 +
  					  TPM_20_VENDOR_INFO_SIZE);
  		strcpy((char *)hdr->signature, TPM_20_SPEC_ID_EVENT_SIGNATURE);
-@@ -88,9 +214,17 @@ void *tpm2_log_cbmem_init(void)
+@@ -88,9 +217,17 @@ void *tpm2_log_cbmem_init(void)
  		hdr->spec_errata = 0x00;
  		hdr->uintn_size = 0x02; // 64-bit UINT
  
@@ -376,7 +414,7 @@ index 1b9618c0..0c42b9dc 100644
  
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
-@@ -201,6 +335,15 @@ void tpm2_log_dump(void)
+@@ -201,6 +338,15 @@ void tpm2_log_dump(void)
  	printk(BIOS_INFO, "\n");
  }
  
@@ -392,7 +430,7 @@ index 1b9618c0..0c42b9dc 100644
  /* The function assumes output buffer has enough space for the new event. */
  static void write_log_event(struct obuf *ob,
  			    const void *data,
-@@ -358,7 +501,7 @@ void tpm2_preram_log_clear(void)
+@@ -358,7 +504,7 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
@@ -401,7 +439,7 @@ index 1b9618c0..0c42b9dc 100644
  
  	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
  	bottom->num_entries = 0;
-@@ -382,3 +525,145 @@ void tpm2_log_copy_entries(const void *from, void *to)
+@@ -382,3 +528,145 @@ void tpm2_log_copy_entries(const void *from, void *to)
  	to_bottom->num_entries = from_bottom->num_entries;
  	to_bottom->next_offset = from_bottom->next_offset;
  }
@@ -561,3 +599,39 @@ index 6085100d..7ba71ab7 100644
  
  static inline uint16_t tpm2_alg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
  {
+diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
+index 298b64f1..af456540 100644
+--- a/src/security/tpm/tspi/tspi.c
++++ b/src/security/tpm/tspi/tspi.c
+@@ -89,6 +89,12 @@ static tpm_result_t tpm_setup_epilogue(tpm_result_t rc)
+ 	return rc;
+ }
+ 
++static bool tpm_started;
++bool tspi_tpm_started(void)
++{
++	return tpm_started;
++}
++
+ static int tpm_is_setup;
+ static inline int tspi_tpm_is_setup(void)
+ {
+@@ -147,7 +153,9 @@ tpm_result_t tpm_setup(int s3flag)
+ 	/* Handle special init for S3 resume path */
+ 	if (s3flag) {
+ 		printk(BIOS_INFO, "TPM: Handle S3 resume.\n");
+-		return tpm_setup_epilogue(tpm_setup_s3_helper());
++		rc = tpm_setup_s3_helper();
++		tpm_started = rc == TPM_SUCCESS;
++		return tpm_setup_epilogue(rc);
+ 	}
+ 
+ 	rc = tlcl_startup();
+@@ -160,6 +168,7 @@ tpm_result_t tpm_setup(int s3flag)
+ 		printk(BIOS_ERR, "TPM Error (%#x): Can't run startup command.\n", rc);
+ 		return tpm_setup_epilogue(rc);
+ 	}
++	tpm_started = true;
+ 
+ 	rc = tlcl_assert_physical_presence();
+ 	if (rc != TPM_SUCCESS) {

@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Abhishek Mainkar <abmainkar@nvidia.com>
+Date: Thu, 20 Aug 2026 23:48:49 +0000
+Subject: [PATCH 35/46] NetworkPkg/Ip6Dxe: validate IP6 config NVRAM record bounds
+
+Check that DataRecordCount fits in the variable and that each record's
+payload lies after the DataRecord array and inside the variable before
+use. Reject records for volatile data types, and fixed-size records
+with an unexpected DataSize, since Ip6ConfigWriteConfigData() never
+writes either. Apply IaId and records only after the whole blob
+validates so a later failure cannot persist a partial config.
+
+Signed-off-by: Abhishek Mainkar <abmainkar@nvidia.com>
+Link: https://github.com/tianocore/edk2/commit/c1415771ac592ad8509351c46cd3cda4f38d7d52
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ NetworkPkg/Ip6Dxe/Ip6ConfigImpl.c | 56 +++++++++++++++++++++++++++----
+ 1 file changed, 50 insertions(+), 6 deletions(-)
+
+diff --git a/NetworkPkg/Ip6Dxe/Ip6ConfigImpl.c b/NetworkPkg/Ip6Dxe/Ip6ConfigImpl.c
+index eebbc923db..12651b6e26 100644
+--- a/NetworkPkg/Ip6Dxe/Ip6ConfigImpl.c
++++ b/NetworkPkg/Ip6Dxe/Ip6ConfigImpl.c
+@@ -357,6 +357,10 @@ Ip6ConfigReadConfigData (
+   UINTN                   Index;
+   IP6_CONFIG_DATA_RECORD  DataRecord;
+   CHAR8                   *Data;
++  UINTN                   RecordArraySize;
++  UINTN                   DataOffset;
++
++  Variable = NULL;
+ 
+   //
+   // Try to read the configuration variable.
+@@ -394,7 +398,52 @@ Ip6ConfigReadConfigData (
+     }
+ 
+     //
+-    // Get the IAID we use.
++    // Validate the header and DataRecord array fit in the returned buffer
++    // before using DataRecordCount as a loop bound.
++    //
++    if (VarSize < OFFSET_OF (IP6_CONFIG_VARIABLE, DataRecord)) {
++      goto Error;
++    }
++
++    RecordArraySize = VarSize - OFFSET_OF (IP6_CONFIG_VARIABLE, DataRecord);
++    if (Variable->DataRecordCount > RecordArraySize / sizeof (IP6_CONFIG_DATA_RECORD)) {
++      goto Error;
++    }
++
++    DataOffset = OFFSET_OF (IP6_CONFIG_VARIABLE, DataRecord) +
++                 Variable->DataRecordCount * sizeof (IP6_CONFIG_DATA_RECORD);
++
++    for (Index = 0; Index < Variable->DataRecordCount; Index++) {
++      CopyMem (&DataRecord, &Variable->DataRecord[Index], sizeof (DataRecord));
++
++      if ((UINT32)DataRecord.DataType >= Ip6ConfigDataTypeMaximum) {
++        goto Error;
++      }
++
++      if ((DataRecord.Offset < DataOffset) ||
++          (DataRecord.Offset > VarSize) ||
++          (DataRecord.DataSize > VarSize - DataRecord.Offset))
++      {
++        goto Error;
++      }
++
++      DataItem = &Instance->DataItem[DataRecord.DataType];
++      if (DATA_ATTRIB_SET (DataItem->Attribute, DATA_ATTRIB_VOLATILE)) {
++        goto Error;
++      }
++
++      if (DATA_ATTRIB_SET (DataItem->Attribute, DATA_ATTRIB_SIZE_FIXED) &&
++          (DataItem->DataSize != DataRecord.DataSize)
++          )
++      {
++        goto Error;
++      }
++    }
++
++    //
++    // Apply records only after the entire variable has been validated so a
++    // later corrupt record cannot leave Instance->DataItem[] half-updated
++    // before Error: deletes the variable and returns EFI_NOT_FOUND.
+     //
+     Instance->IaId = Variable->IaId;
+ 
+@@ -415,12 +464,7 @@ Ip6ConfigReadConfigData (
+       if (!DATA_ATTRIB_SET (DataItem->Attribute, DATA_ATTRIB_SIZE_FIXED)) {
+         //
+         // This data item has variable length data.
+-        // Check that the length is contained within the variable before allocating.
+         //
+-        if (DataRecord.DataSize > VarSize - DataRecord.Offset) {
+-          goto Error;
+-        }
+-
+         DataItem->Data.Ptr = AllocatePool (DataRecord.DataSize);
+         if (DataItem->Data.Ptr == NULL) {
+           //

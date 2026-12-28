@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Fri, 13 Nov 2026 13:11:57 +0200
-Subject: [PATCH 24/25] LvglPkg/LvglDisplayEngineDxe: Show dialog messages
+Subject: [PATCH 24/46] LvglPkg/LvglDisplayEngineDxe: Show dialog messages
  above the buttons
 
 CreateDialogShell() adds the title, a separator and the button row to

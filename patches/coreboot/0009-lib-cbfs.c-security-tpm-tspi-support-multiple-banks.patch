@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 16 Dec 2025 01:02:48 +0200
-Subject: [PATCH 09/26] lib/cbfs.c,security/tpm/tspi: support multiple banks
+Subject: [PATCH 09/28] lib/cbfs.c,security/tpm/tspi: support multiple banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -17,12 +17,12 @@ Link: https://github.com/Dasharo/coreboot/commit/21c9942412e4029fe698a2920cd06f3
 [Deividas Nastajus: tpm_measure_region() rewritten by hand; tpm_make_digests() from Dasharo's 6878f83c77]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/lib/cbfs.c               |   21 ++++++---------------
- src/security/tpm/tspi.h      |   48 ++++++++++++++++++++++++++++++++++++++++
- src/security/tpm/tspi/crtm.c |   16 +++++++++-------
- src/security/tpm/tspi/crtm.h |    6 ++++--
- src/security/tpm/tspi/tspi.c |   94 ++++++++++++++++++++++++++++------------
- 5 files changed, 132 insertions(+), 53 deletions(-)
+ src/lib/cbfs.c               | 21 +++-----
+ src/security/tpm/tspi.h      | 49 ++++++++++++++++++-
+ src/security/tpm/tspi/crtm.c | 16 +++---
+ src/security/tpm/tspi/crtm.h |  6 ++-
+ src/security/tpm/tspi/tspi.c | 94 +++++++++++++++++++++++++-----------
+ 5 files changed, 132 insertions(+), 54 deletions(-)
 
 diff --git a/src/lib/cbfs.c b/src/lib/cbfs.c
 index c1fc78116d1..297aba7ae39 100644
@@ -57,10 +57,18 @@ index c1fc78116d1..297aba7ae39 100644
  
  	return false;
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index b570b995002..4d09aa72a0e 100644
+index 52716f7228a..cb012ffc580 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
-@@ -65,6 +65,14 @@ static inline enum vb2_hash_algorithm tpm_log_alg(void)
+@@ -11,7 +11,6 @@
+ #include <commonlib/region.h>
+ #include <vb2_api.h>
+ 
+-#define TPM_PCR_MAX_LEN 64
+ #define HASH_DATA_CHUNK_SIZE 1024
+ 
+ /**
+@@ -65,6 +64,14 @@ static inline enum vb2_hash_algorithm tpm_log_alg(void)
  	return VB2_HASH_INVALID;
  }
  
@@ -75,7 +83,7 @@ index b570b995002..4d09aa72a0e 100644
  /**
   * Get the pointer to the single instance of global
   * TPM log data, and initialize it when necessary
-@@ -215,4 +223,44 @@ tpm_result_t tpm_setup(int s3flag);
+@@ -215,4 +222,44 @@ tpm_result_t tpm_setup(int s3flag);
  tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
  				const char *rname);
  
@@ -121,7 +129,7 @@ index b570b995002..4d09aa72a0e 100644
 +
  #endif /* TSPI_H_ */
 diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
-index 3e60bbd1166..450a8158e07 100644
+index 3e60bbd1166..a524b957914 100644
 --- a/src/security/tpm/tspi/crtm.c
 +++ b/src/security/tpm/tspi/crtm.c
 @@ -126,7 +126,8 @@ static bool is_runtime_data(const char *name)
@@ -183,7 +191,7 @@ index 925422c6c3e..f8a6d00225f 100644
  /*
   * Provide a function on SoC level to measure the bootblock for cases where bootblock is
 diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
-index 1725938bb3d..18ae00ea5fa 100644
+index 14664399234..298b64f1789 100644
 --- a/src/security/tpm/tspi/tspi.c
 +++ b/src/security/tpm/tspi/tspi.c
 @@ -259,48 +259,84 @@ tpm_result_t tpm_extend_pcr(int pcr, const struct tpm_digest *digests, const cha

@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kirk Chou <sanhack@outlook.com>
+Date: Sun, 25 Oct 2026 02:41:25 +0800
+Subject: [PATCH 38/46] SecurityPkg/SecureBootConfigDxe: Fix infinite loop in
+ UpdateDeletePage
+
+UpdateDeletePage() advances ItemDataSize and CertList only inside the
+branch that handles the known signature types. When the variable
+contains a signature list of any other type, such as EFI_CERT_SHA384_GUID
+or EFI_CERT_SHA512_GUID, the loop never moves past that list and the
+setup browser hangs.
+
+This is reachable from the driver's own UI: enrolling an unsigned image
+into db/dbx stores its hash as EFI_CERT_SHA512_GUID (or SHA384), and
+opening the corresponding Delete Signature page then hangs.
+
+Move the advance out of the branch so that lists of unsupported types
+are skipped. DeleteSignature() and DeleteKeyExchangeKey() already skip
+such lists without incrementing GuidIndex, so the question IDs still
+map to the same entries.
+
+Signed-off-by: Kirk Chou <sanhack@outlook.com>
+Link: https://github.com/tianocore/edk2/commit/9a681b347f56fb00b167fc28bdf4934e02118ee6
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ .../SecureBootConfigDxe/SecureBootConfigImpl.c      | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c b/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c
+index ed826a99bf..8398b329df 100644
+--- a/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c
++++ b/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c
+@@ -2667,10 +2667,17 @@ UpdateDeletePage (
+             );
+         }
+       }
+-
+-      ItemDataSize -= CertList->SignatureListSize;
+-      CertList      = (EFI_SIGNATURE_LIST *)((UINT8 *)CertList + CertList->SignatureListSize);
++    } else {
++      DEBUG ((
++        DEBUG_INFO,
++        "%a: Skip unknown signature type %g\n",
++        __func__,
++        &CertList->SignatureType
++        ));
+     }
++
++    ItemDataSize -= CertList->SignatureListSize;
++    CertList      = (EFI_SIGNATURE_LIST *)((UINT8 *)CertList + CertList->SignatureListSize);
+   }
+ 
+ ON_EXIT:

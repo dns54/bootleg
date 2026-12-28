@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:28:09 +0200
+Subject: [PATCH 45/46] SecurityPkg/SecureBootConfigDxe: Don't enroll a file chosen
+ elsewhere
+
+The option forms that closed the chosen file on entry are gone, so
+backing out of an enroll page with Esc keeps it. Saving on another page
+without choosing a file there then enrolls it: a certificate picked for
+db could end up in dbx.
+
+Remember which page the file was chosen on, and drop it when another
+page saves.
+
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ .../SecureBootConfigImpl.c                    | 52 +++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c b/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c
+index b4e20097b1..23102c7447 100644
+--- a/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c
++++ b/SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigImpl.c
+@@ -4839,6 +4839,56 @@ ConfirmEnterSetupMode (
+   return EFI_SUCCESS;
+ }
+ 
++/**
++  Drop the file chosen for enrolling unless it was chosen on the page that now
++  enrolls it. Leaving a page without saving keeps the file open, and another
++  page would enroll it into the wrong database.
++
++  @param[in] Private     Module's private data.
++  @param[in] QuestionId  The question that is being changed.
++**/
++STATIC
++VOID
++CheckEnrollPage (
++  IN SECUREBOOT_CONFIG_PRIVATE_DATA  *Private,
++  IN EFI_QUESTION_ID                 QuestionId
++  )
++{
++  STATIC EFI_QUESTION_ID  ChosenOn;
++  EFI_QUESTION_ID         Page;
++
++  switch (QuestionId) {
++    case FORMID_ENROLL_PK_FORM:
++    case FORMID_ENROLL_KEK_FORM:
++    case SECUREBOOT_ENROLL_SIGNATURE_TO_DB:
++    case SECUREBOOT_ENROLL_SIGNATURE_TO_DBX:
++    case SECUREBOOT_ENROLL_SIGNATURE_TO_DBT:
++      ChosenOn = QuestionId;
++      return;
++    case KEY_VALUE_SAVE_AND_EXIT_PK:
++      Page = FORMID_ENROLL_PK_FORM;
++      break;
++    case KEY_VALUE_SAVE_AND_EXIT_KEK:
++      Page = FORMID_ENROLL_KEK_FORM;
++      break;
++    case KEY_VALUE_SAVE_AND_EXIT_DB:
++      Page = SECUREBOOT_ENROLL_SIGNATURE_TO_DB;
++      break;
++    case KEY_VALUE_SAVE_AND_EXIT_DBX:
++      Page = SECUREBOOT_ENROLL_SIGNATURE_TO_DBX;
++      break;
++    case KEY_VALUE_SAVE_AND_EXIT_DBT:
++      Page = SECUREBOOT_ENROLL_SIGNATURE_TO_DBT;
++      break;
++    default:
++      return;
++  }
++
++  if (Page != ChosenOn) {
++    CloseEnrolledFile (Private->FileContext);
++  }
++}
++
+ /**
+   This function is called to provide results data to the driver.
+ 
+@@ -4992,6 +5042,8 @@ SecureBootCallback (
+   }
+ 
+   if (Action == EFI_BROWSER_ACTION_CHANGING) {
++    CheckEnrollPage (Private, QuestionId);
++
+     switch (QuestionId) {
+       case KEY_SECURE_BOOT_ENABLE:
+         GetVariable2 (EFI_SECURE_BOOT_ENABLE_NAME, &gEfiSecureBootEnableDisableGuid, (VOID **)&SecureBootEnable, NULL);

@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Maxime Allanic <7780671+maximeallanic@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 20:57:46 +0100
+Subject: [PATCH 26/46] UefiPayloadPkg/SmmStoreFvb: Keep the variable store on
+ a read error
+
+FvbInitialize() reformats the whole variable store whenever
+ValidateFvHeader() returns an error. ValidateFvHeader() returns
+EFI_NOT_FOUND when the header is missing or malformed, which does call
+for a reformat, but also EFI_DEVICE_ERROR when an SMMSTORE read fails
+and EFI_OUT_OF_RESOURCES when an allocation fails. Neither says
+anything about the content of the store.
+
+Erasing the store in that case silently drops PK, KEK and db and puts
+the platform in Setup Mode after a transient SMI failure.
+
+Only reformat on EFI_NOT_FOUND. On any other error, log it, leave the
+store untouched and fail the driver for this boot, so that the next
+boot reads the store again.
+
+Signed-off-by: Maxime Allanic <maxime@allanic.me>
+Link: https://github.com/tianocore/edk2/commit/470b64f75dac30fa179d2ac91805bfe9e6848876
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c b/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
+index e156a89051..dd7cf000a8 100644
+--- a/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
++++ b/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
+@@ -797,6 +797,16 @@ FvbInitialize (
+   } else {
+     // Determine if there is a valid header at the beginning of the NorFlash
+     Status = ValidateFvHeader ();
++    //
++    // Only a missing or malformed header (EFI_NOT_FOUND) justifies a reformat.
++    // A failed SMI read or an allocation failure says nothing about the store:
++    // erasing it then would silently drop PK/KEK/db and put the platform in
++    // Setup Mode. Leave the store untouched and fail this boot instead.
++    //
++    if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
++      DEBUG ((DEBUG_ERROR, "%a: cannot read the variable store: %r\n", __func__, Status));
++      return Status;
++    }
+   }
+ 
+   // Install the Default FVB header if required

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 19:39:14 +0200
-Subject: [PATCH 18/26] soc/intel/common/block/smm: Reset when a TCO watchdog
+Subject: [PATCH 18/28] soc/intel/common/block/smm: Reset when a TCO watchdog
  expires
 
 With the TCO SMI enabled (selected by BOOTMEDIA_SMM_BWP and
@@ -16,11 +16,11 @@ already keeps TIMEOUT set for the second timeout, so leave it alone.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/soc/intel/common/block/smm/smihandler.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ src/soc/intel/common/block/smm/smihandler.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
 diff --git a/src/soc/intel/common/block/smm/smihandler.c b/src/soc/intel/common/block/smm/smihandler.c
-index c09cc86c228..575a15d5336 100644
+index c09cc86c228..1071e62b49f 100644
 --- a/src/soc/intel/common/block/smm/smihandler.c
 +++ b/src/soc/intel/common/block/smm/smihandler.c
 @@ -3,6 +3,7 @@
@@ -31,7 +31,15 @@ index c09cc86c228..575a15d5336 100644
  #include <console/console.h>
  #include <cpu/x86/cache.h>
  #include <cpu/x86/msr.h>
-@@ -33,6 +34,7 @@
+@@ -16,6 +17,7 @@
+ #include <device/pci_def.h>
+ #include <device/pci_ops.h>
+ #include <elog.h>
++#include <halt.h>
+ #include <intelblocks/fast_spi.h>
+ #include <intelblocks/msr.h>
+ #include <intelblocks/oc_wdt.h>
+@@ -33,6 +35,7 @@
  #include <soc/pm.h>
  #include <soc/pmc.h>
  #include <soc/gpio.h>
@@ -39,7 +47,7 @@ index c09cc86c228..575a15d5336 100644
  #include <soc/iomap.h>
  #include <soc/smbus.h>
  #include <spi-generic.h>
-@@ -597,6 +599,15 @@ void smihandler_southbridge_tco(
+@@ -597,6 +600,16 @@ void smihandler_southbridge_tco(
  	if (tco_sts & TCO1_STS_TIMEOUT) { /* TIMEOUT */
  		/* Handle TCO timeout */
  		printk(BIOS_DEBUG, "TCO Timeout.\n");
@@ -50,7 +58,8 @@ index c09cc86c228..575a15d5336 100644
 +		 */
 +		if (!CONFIG(ACPI_WDAT_WDT) && !(tco_read_reg(TCO1_CNT) & TCO1_TMR_HLT)) {
 +			printk(BIOS_CRIT, "TCO watchdog expired, resetting\n");
-+			system_reset();
++			do_system_reset();
++			halt();
 +		}
  	}
  

@@ -14,7 +14,7 @@
       flake = false;
     };
     edk2 = {
-      url = "git+https://github.com/MrChromebox/edk2?submodules=1&allRefs=1";
+      url = "git+https://github.com/MrChromebox/edk2?submodules=1&allRefs=1&ref=uefipayload_2608";
       flake = false;
     };
     microcode = {

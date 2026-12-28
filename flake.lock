@@ -49,6 +49,7 @@
       },
       "original": {
         "allRefs": true,
+        "ref": "uefipayload_2608",
         "submodules": true,
         "type": "git",
         "url": "https://github.com/MrChromebox/edk2"

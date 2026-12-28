@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 04:58:42 +0200
-Subject: [PATCH 09/25] UefiPayloadPkg: Apply capsules on disk
+Subject: [PATCH 09/46] UefiPayloadPkg: Apply capsules on disk
 
 coreboot boots in flash update mode (LB_BOOT_MODE_FLASH_UPDATE in its
 boot mode table entry) when an OS has asked for capsules on disk to be

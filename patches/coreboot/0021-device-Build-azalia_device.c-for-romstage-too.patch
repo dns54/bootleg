@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 15:18:15 +0200
-Subject: [PATCH 21/26] device: Build azalia_device.c for romstage too
+Subject: [PATCH 21/28] device: Build azalia_device.c for romstage too
 
 Let a mainboard talk to its HDA codec before ramstage, for example to
 open the PC beep path for a beep code when memory init fails.

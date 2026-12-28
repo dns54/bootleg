@@ -1,11 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 6 Jan 2026 00:54:49 +0200
-Subject: [PATCH 07/25] MdeModulePkg/DxeCapsuleLibFmp/CapsuleOnDisk.c: fix
+Subject: [PATCH 07/46] MdeModulePkg/DxeCapsuleLibFmp/CapsuleOnDisk.c: fix
  leaks in RelocateCapsuleToRam()
 
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Link: https://github.com/Dasharo/edk2/commit/b3020f6aefb2fb77778cfaaa626588f8d2449dbb
+[Deividas Nastajus: check for NULL before freeing: entries can be partly filled]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c |   55 ++++++++++++++++++++++++++++++++--------

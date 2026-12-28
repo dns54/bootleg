@@ -5,7 +5,8 @@
 - Signed UEFI capsule, capsule-on-disk, ESRT
 - Rewrites only the `COREBOOT` region. Descriptor, ME, EFI variables, flash layout unchanged
 - Works with BIOS Lock on: SMM allows full-flash writes only in a boot where the OS requested an update
-- EDK2 resets at the end of the update boot, before booting anything
+- EDK2 always resets at the end of the update boot, before booting anything
+- Setup options keep their values, so a changed default doesn't reach an installed machine
 - Independent of the bootloader and Secure Boot
 - Refuses older versions (`YYMMDDHHMM`, the commit date)
 
@@ -13,7 +14,7 @@
 
 Each push to `main` publishes a release: the signed capsule, its fwupd cabinet, and the
 metadata (`firmware.xml.zst` plus `.jcat`). fwupd trusts both once it has bootleg's root and
-intermediate certificates:
+intermediate certificates. Run this in a clone of this repository, for `keys/`:
 
 ```sh
 for d in /etc/pki/fwupd /etc/pki/fwupd-metadata; do
@@ -35,7 +36,20 @@ After this setup, only the last two commands are needed for each update.
 
 Run the commands above as root, without `sudo`. fwupd finds the ESP through `udisks2`, which
 Proxmox leaves out because of problems on hypervisors, so it warns `UEFI ESP partition not detected`.
-Tell it where the ESP is mounted instead, before `fwupdmgr refresh`:
+Tell it where the ESP is mounted instead, before `fwupdmgr refresh`.
+
+`findmnt /boot/efi` shows whether the ESP is mounted there. With ZFS or `proxmox-boot-tool` it isn't:
+`proxmox-boot-tool status` lists the ESPs by UUID. Add the one the first boot entry
+(`efibootmgr -v`) uses to `/etc/fstab`, and mount it:
+
+```sh
+echo 'UUID=<uuid> /boot/efi vfat defaults,nofail 0 0' >> /etc/fstab
+mkdir -p /boot/efi
+systemctl daemon-reload
+mount /boot/efi
+```
+
+Then:
 
 ```sh
 mkdir -p /etc/systemd/system/fwupd.service.d

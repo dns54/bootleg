@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Tue, 10 Nov 2026 02:23:30 +0200
-Subject: [PATCH 17/26] soc/intel/skylake: Add CPU, PCIe power management and
+Subject: [PATCH 17/28] soc/intel/skylake: Add CPU, PCIe power management and
  Deep Sx options
 
 Let a soc/intel/skylake board (Skylake, Kaby Lake and Coffee Lake CPUs
@@ -18,7 +18,9 @@ values use the same encoding as the devicetree enums (FSP value + 1);
 values outside them are ignored.
 Clock PM turns CLKREQ support, ASPM and L1 substates off when disabled,
 matching the CFR dependency; it never enables CLKREQ support on its own
-since boards set it per port depending on wiring.
+since boards set it per port depending on wiring. With clock PM or ASPM
+off, also keep the common PCIe code from enabling ASPM on the root ports
+after FSP left it off.
 
 SpeedStep (EIST), Turbo Boost and C-states, with the names and help
 texts of Dell's setup on the OptiPlex 3050 (both the Kaby Lake and the
@@ -29,7 +31,9 @@ Amber Lake FSP have the same UPDs):
   whether ACPI P-state tables are generated.
 - turbo_mode: coreboot always enabled Turbo. Now it enables or
   disables it, and sets the FSP TurboMode UPD to match, so the two
-  don't disagree. Turbo needs EIST, so it is off when EIST is.
+  don't disagree. Turbo needs EIST, so it is off when EIST is. It is
+  disabled once, after all cores are set up, because the bit is shared by
+  the package, and the CPU then starts at the highest non-turbo ratio.
 - c_states: sets the package C-state limit in
   MSR_PKG_CST_CONFIG_CONTROL to C0/C1 on every core, the FSP Cx UPD,
   and limits the ACPI _CST to C1. The MSR has to be written by
@@ -51,14 +55,38 @@ stop Wake-on-LAN and USB wake, so the menu default is disabled.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
+ src/device/pciexp_device.c              |  5 ++-
  src/soc/intel/skylake/acpi.c            |  6 +++-
- src/soc/intel/skylake/chip.c            | 27 +++++++++++++----
- src/soc/intel/skylake/cpu.c             | 33 ++++++++++++++++++---
- src/soc/intel/skylake/include/soc/cfr.h | 39 +++++++++++++++++++++++++
+ src/soc/intel/skylake/chip.c            | 47 +++++++++++++++++++++----
+ src/soc/intel/skylake/cpu.c             | 40 ++++++++++++++++++---
+ src/soc/intel/skylake/include/soc/cfr.h | 39 ++++++++++++++++++++
  src/soc/intel/skylake/include/soc/pm.h  |  6 ++++
- src/soc/intel/skylake/pmc.c             | 18 ++++++++++--
- 6 files changed, 116 insertions(+), 13 deletions(-)
+ src/soc/intel/skylake/pmc.c             | 18 ++++++++--
+ 7 files changed, 147 insertions(+), 14 deletions(-)
 
+diff --git a/src/device/pciexp_device.c b/src/device/pciexp_device.c
+index 5e15498b8c2..f3d7773d3cb 100644
+--- a/src/device/pciexp_device.c
++++ b/src/device/pciexp_device.c
+@@ -616,6 +616,9 @@ static void pciexp_enable_aspm_root_port_only(struct device *root, unsigned int
+ 	u16 lnkctl;
+ 	u32 lnkcap;
+ 
++	if (root->disable_pcie_aspm)
++		return;
++
+ 	/* Read root port's ASPM support from Link Capabilities */
+ 	lnkcap = pci_read_config32(root, root_cap + PCI_EXP_LNKCAP);
+ 
+@@ -653,7 +656,7 @@ static void pciexp_enable_aspm(struct device *root, unsigned int root_cap,
+ 	u16 lnkctl;
+ 	u32 devcap;
+ 
+-	if (endp->disable_pcie_aspm)
++	if (root->disable_pcie_aspm || endp->disable_pcie_aspm)
+ 		return;
+ 
+ 	/* Get endpoint device capabilities for acceptable limits */
 diff --git a/src/soc/intel/skylake/acpi.c b/src/soc/intel/skylake/acpi.c
 index 61c7946bc20..f1a8f697471 100644
 --- a/src/soc/intel/skylake/acpi.c
@@ -91,14 +119,41 @@ index 61c7946bc20..f1a8f697471 100644
  }
  
 diff --git a/src/soc/intel/skylake/chip.c b/src/soc/intel/skylake/chip.c
-index c84eb935b92..377a09075ca 100644
+index c84eb935b92..db4b791c1ec 100644
 --- a/src/soc/intel/skylake/chip.c
 +++ b/src/soc/intel/skylake/chip.c
-@@ -298,12 +298,25 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+@@ -203,6 +203,24 @@ struct chip_operations soc_intel_skylake_ops = {
+ };
+ 
+ /* UPD parameters to be initialized before SiliconInit */
++/* Keep the common PCIe code from enabling the ASPM that FSP was told to leave off */
++static void disable_root_port_aspm(void)
++{
++	struct bus *bus = pci_root_bus();
++
++	for (struct device *dev = bus ? bus->children : NULL; dev; dev = dev->sibling) {
++		if (dev->path.type != DEVICE_PATH_PCI)
++			continue;
++		switch (PCI_SLOT(dev->path.pci.devfn)) {
++		case PCH_DEV_SLOT_PCIE:
++		case PCH_DEV_SLOT_PCIE_1:
++		case PCH_DEV_SLOT_PCIE_2:
++			dev->disable_pcie_aspm = 1;
++			break;
++		}
++	}
++}
++
+ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+ {
+ 	FSP_S_CONFIG *params = &supd->FspsConfig;
+@@ -298,12 +316,27 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
  	       sizeof(params->PcieRpLtrEnable));
  	memcpy(params->PcieRpHotPlug, config->PcieRpHotPlug,
  	       sizeof(params->PcieRpHotPlug));
 +	const bool clk_pm = get_uint_option("pciexp_clk_pm", true);
++	if (!clk_pm || get_uint_option("pciexp_aspm", AspmDefault) == AspmDisabled)
++		disable_root_port_aspm();
  	for (i = 0; i < CONFIG_MAX_ROOT_PORTS; i++) {
  		params->PcieRpMaxPayload[i] = config->PcieRpMaxPayload[i];
 -		if (config->pcie_rp_aspm[i])
@@ -124,7 +179,7 @@ index c84eb935b92..377a09075ca 100644
  	}
  
  	/*
-@@ -483,8 +496,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+@@ -483,8 +516,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
  	/* Enable PMC XRAM read */
  	tconfig->PchPmPmcReadDisable = config->PchPmPmcReadDisable;
  
@@ -138,7 +193,7 @@ index c84eb935b92..377a09075ca 100644
  	/* Set TccActivationOffset */
  	tconfig->TccActivationOffset = config->tcc_offset;
 diff --git a/src/soc/intel/skylake/cpu.c b/src/soc/intel/skylake/cpu.c
-index 1abd66de12d..ef24b5000d0 100644
+index 1abd66de12d..3e91434c2de 100644
 --- a/src/soc/intel/skylake/cpu.c
 +++ b/src/soc/intel/skylake/cpu.c
 @@ -16,6 +16,7 @@
@@ -192,7 +247,7 @@ index 1abd66de12d..ef24b5000d0 100644
  	/* C-state Interrupt Response Latency Control 0 - package C3 latency */
  	msr.hi = 0;
  	msr.lo = IRTL_VALID | IRTL_1024_NS | C_STATE_LATENCY_CONTROL_0_LIMIT;
-@@ -153,8 +170,10 @@ void soc_core_init(struct device *cpu)
+@@ -153,8 +170,8 @@ void soc_core_init(struct device *cpu)
  	/* Set energy policy */
  	set_energy_perf_bias(ENERGY_POLICY_NORMAL);
  
@@ -200,12 +255,26 @@ index 1abd66de12d..ef24b5000d0 100644
 -	enable_turbo();
 +	if (turbo_enable)
 +		enable_turbo();
-+	else
-+		disable_turbo();
  }
  
  static void per_cpu_smm_trigger(void)
-@@ -217,6 +236,12 @@ static void post_mp_init(void)
+@@ -189,6 +206,15 @@ static void post_mp_init(void)
+ {
+ 	bool failure = false;
+ 
++	/*
++	 * Turbo is package level: disable it once all cores are done with IA32_MISC_ENABLE,
++	 * or a core's read-modify-write could enable it again.
++	 */
++	if (!turbo_enable) {
++		disable_turbo();
++		cpu_set_p_state_to_max_non_turbo_ratio();
++	}
++
+ 	/* Set Max Ratio */
+ 	cpu_set_max_ratio();
+ 
+@@ -217,6 +243,12 @@ static void post_mp_init(void)
  
  static void soc_fsp_load(void)
  {

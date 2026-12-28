@@ -38,9 +38,8 @@ shopt -s nullglob
 
 # List the new commits of an input that touch files its patches change.
 patched_files_log() {
-  local name=$1 url=$2 a b log='' repo=$work/$1.git files=()
-  shift 2
-  a=$(rev "$old" "$name") b=$(rev "$new" "$name")
+  local name=$1 url=$2 a=$3 b=$4 log='' repo=$work/$1.git files=()
+  shift 4
   [ -z "$a" ] || [ -z "$b" ] || [ "$a" = "$b" ] && return
   git clone -q --bare --filter=blob:none "$url" "$repo"
   # A rebased branch no longer contains the old revision.
@@ -61,5 +60,13 @@ patched_files_log() {
   echo '```'
 }
 
-patched_files_log coreboot https://review.coreboot.org/coreboot patches/coreboot/*.patch boards/*/patches/*.patch
-patched_files_log edk2 https://github.com/MrChromebox/edk2 patches/edk2/*.patch
+# iPXE's source comes from nixpkgs.
+ipxe_tag() {
+  curl -fsSL "https://raw.githubusercontent.com/NixOS/nixpkgs/$(rev "$1" nixpkgs)/pkgs/by-name/ip/ipxe/package.nix" |
+    sed -n 's/^  version = "\(.*\)";$/v\1/p'
+}
+
+patched_files_log coreboot https://review.coreboot.org/coreboot "$(rev "$old" coreboot)" "$(rev "$new" coreboot)" \
+  patches/coreboot/*.patch boards/*/patches/*.patch
+patched_files_log edk2 https://github.com/MrChromebox/edk2 "$(rev "$old" edk2)" "$(rev "$new" edk2)" patches/edk2/*.patch
+patched_files_log ipxe https://github.com/ipxe/ipxe "$(ipxe_tag "$old")" "$(ipxe_tag "$new")" patches/ipxe/*.patch

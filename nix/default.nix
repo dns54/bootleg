@@ -14,6 +14,9 @@ lib.makeScope pkgs.newScope (self: {
     rev
     sourceDate
     ;
+  patchFiles =
+    dir:
+    builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (lib.filesystem.listFilesRecursive dir);
   edk2 = self.callPackage ./edk2.nix { };
   bootsplash = self.callPackage ./bootsplash.nix { };
   deguard = self.callPackage ./deguard.nix { };

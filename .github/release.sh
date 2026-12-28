@@ -49,7 +49,7 @@ component() {
     <description><p>coreboot and EDK2, built by bootleg.</p></description>
     <url type="homepage">https://github.com/$GITHUB_REPOSITORY</url>
     <metadata_license>MIT</metadata_license>
-    <project_license>GPL-2.0-only</project_license>
+    <project_license>GPL-2.0-only AND GPL-2.0-or-later AND BSD-2-Clause-Patent AND LicenseRef-proprietary</project_license>
     <developer_name>bootleg</developer_name>
     <provides><firmware type="flashed">$guid</firmware></provides>
     <custom>
@@ -90,5 +90,5 @@ cp "dist/$cap" "$work/cab/firmware.bin"
 
 name=bootleg-$board-$version-source
 src=$(nix build --no-link --print-out-paths ".#$board-capsule.source")
-tar -C "$src" -cf - --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$timestamp" \
-  --transform "flags=S;s|^\.|$name|" . | xz -T0 -6 > "dist/$name.tar.xz"
+tar -C "$src" -cf - --sort=name --mode=u+w --owner=0 --group=0 --numeric-owner --mtime="@$timestamp" \
+  --transform "s|^\.|$name|S" . | xz -T0 -6 > "dist/$name.tar.xz"

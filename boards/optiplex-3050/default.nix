@@ -39,6 +39,10 @@ let
     inherit descriptor platform;
     fspPackage = "KabylakeFspBinPkg";
     capsuleCert = ../../keys/capsule-root.pem;
+    corebootRegion = {
+      offset = 1773568;
+      size = 15003648;
+    };
   };
 
   me = mkIntelMe {

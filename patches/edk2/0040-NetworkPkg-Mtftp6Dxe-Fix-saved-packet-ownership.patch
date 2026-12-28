@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aaron Pop <aaronpop@microsoft.com>
+Date: Thu, 3 Dec 2026 13:37:47 -0800
+Subject: [PATCH 40/46] NetworkPkg/Mtftp6Dxe: Fix saved packet ownership
+
+Mtftp6WrqSendBlock does not free its newly allocated packet when the
+PacketNeeded callback fails or returns an oversized payload. It also
+does not save data packets in LastPacket, leaking their references and
+leaving retransmission to use the previous packet.
+
+Free the unsent packet before reporting a callback failure. Save each
+new data packet for retransmission and release the previously saved
+packet, following the existing request and error packet handling.
+
+Also release the previously saved packet in Mtftp6RrqSendAck before
+replacing it with a new ACK packet.
+
+Signed-off-by: Aaron Pop <aaronpop@microsoft.com>
+Link: https://github.com/tianocore/edk2/commit/f307fa615fd0e2588e86ad16fcb5f97fb25c4293
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c |  6 +++++-
+ NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c | 11 +++++++++--
+ 2 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c
+index 785711ea9c..ca61a2c334 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c
+@@ -54,8 +54,12 @@ Mtftp6RrqSendAck (
+   Ack->Ack.Block[0] = HTONS (BlockNum);
+ 
+   //
+-  // Reset current retry count of the instance.
++  // Save the packet for retransmission and reset the retry count.
+   //
++  if (Instance->LastPacket != NULL) {
++    NetbufFree (Instance->LastPacket);
++  }
++
+   Instance->CurRetry   = 0;
+   Instance->LastPacket = Packet;
+ 
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c
+index 4f8e867948..f87530b828 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c
+@@ -93,6 +93,8 @@ Mtftp6WrqSendBlock (
+         gBS->FreePool (DataBuf);
+       }
+ 
++      NetbufFree (UdpPacket);
++
+       //
+       // The received packet has already been freed.
+       //
+@@ -124,9 +126,14 @@ Mtftp6WrqSendBlock (
+   }
+ 
+   //
+-  // Reset current retry count of the instance.
++  // Save the packet for retransmission and reset the retry count.
+   //
+-  Instance->CurRetry = 0;
++  if (Instance->LastPacket != NULL) {
++    NetbufFree (Instance->LastPacket);
++  }
++
++  Instance->LastPacket = UdpPacket;
++  Instance->CurRetry   = 0;
+ 
+   return Mtftp6TransmitPacket (Instance, UdpPacket);
+ }

@@ -18,16 +18,19 @@ With a Coffee Lake CPU that path also needs "soc/intel/skylake: Don't
 access MSR_BIOS_DONE", or ramstage halts with a #GP at the first locked
 pad.
 
+Lock ME_CNTL (GPP_B3) high as well: driving it low across a reset opens
+the descriptor and the ME region for writing, like the service jumper.
+
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../sklkbl_desktops/variants/optiplex_3050/gpio.c  |   28 +++++++++++++-------
- 1 file changed, 18 insertions(+), 10 deletions(-)
+ .../variants/optiplex_3050/gpio.c             | 40 ++++++++++++++-----
+ 1 file changed, 29 insertions(+), 11 deletions(-)
 
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/gpio.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/gpio.c
-index be066941aa..4a1281abf9 100644
+index be066941aa..4eed15e751 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/gpio.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/gpio.c
-@@ -6,22 +6,30 @@
+@@ -6,22 +6,40 @@
  
  /* #ifndef __OPTIPLEX_3050_GPIO_H__ #define __OPTIPLEX_3050_GPIO_H__ */
  
@@ -38,6 +41,16 @@ index be066941aa..4a1281abf9 100644
 +#define PAD_CFG_NF_LOCKED(pad, pull, rst, func)				\
 +	_PAD_CFG_STRUCT_LOCK(pad, PAD_RESET(rst) | PAD_FUNC(func),	\
 +		PAD_PULL(pull) | PAD_IOSSTATE(TxLASTRxE), PAD_LOCK(LOCK_CONFIG))
++
++/*
++ * Lock ME_CNTL high: driving it low and resetting would open the flash descriptor and the ME
++ * region for writing, which only the jumper on the board should do.
++ */
++#define PAD_CFG_GPO_LOCKED(pad, val, rst)				\
++	_PAD_CFG_STRUCT_LOCK(pad,					\
++		PAD_FUNC(GPIO) | PAD_RESET(rst) |			\
++		PAD_TRIG(OFF) | PAD_BUF(RX_DISABLE) | !!(val),		\
++		PAD_PULL(NONE) | PAD_IOSSTATE(TxLASTRxE), PAD_LOCK(LOCK_FULL))
 +
  static const struct pad_config gpio_table[] = {
  
@@ -67,7 +80,16 @@ index be066941aa..4a1281abf9 100644
  	PAD_CFG_NF(GPP_A11, UP_20K, DEEP, NF1),				/* PME# */
  	PAD_CFG_GPO(GPP_A12, 0, PLTRST),				/* GPIO */
  	PAD_CFG_NF(GPP_A13, NONE, PLTRST, NF1),				/* SUSWARN#/SUSPWRDNACK */
-@@ -50,7 +58,7 @@ static const struct pad_config gpio_table[] = {
+@@ -40,7 +58,7 @@ static const struct pad_config gpio_table[] = {
+ 	PAD_CFG_GPO(GPP_B0, 0, PLTRST),					/* GPIO */
+ 	PAD_CFG_GPO(GPP_B1, 0, PLTRST),					/* GPIO */
+ 	PAD_CFG_GPO(GPP_B2, 0, DEEP),					/* GPIO */
+-	PAD_CFG_GPO(GPP_B3, 1, RSMRST),					/* GPIO (ME_CNTL, B3 -> LOW => HDA_SDO -> HIGH) */
++	PAD_CFG_GPO_LOCKED(GPP_B3, 1, RSMRST),				/* GPIO (ME_CNTL, B3 -> LOW => HDA_SDO -> HIGH) */
+ 	PAD_CFG_GPI_TRIG_OWN(GPP_B4, NONE, DEEP, OFF, ACPI),		/* GPIO */
+ 	PAD_CFG_GPO(GPP_B5, 1, PLTRST),					/* GPIO */
+ 	PAD_CFG_GPO(GPP_B6, 1, PLTRST),					/* GPIO */
+@@ -50,7 +68,7 @@ static const struct pad_config gpio_table[] = {
  	PAD_CFG_GPO(GPP_B10, 0, PLTRST),				/* GPIO */
  	PAD_CFG_GPI_TRIG_OWN(GPP_B11, NONE, PLTRST, OFF, ACPI),		/* GPIO */
  	PAD_CFG_NF(GPP_B12, NONE, PLTRST, NF1),				/* SLP_S0# */

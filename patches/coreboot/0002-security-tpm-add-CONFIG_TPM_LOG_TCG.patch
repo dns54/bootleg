@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Fri, 5 Jul 2024 00:53:46 +0300
-Subject: [PATCH 02/26] security/tpm: add CONFIG_TPM_LOG_TCG
+Subject: [PATCH 02/28] security/tpm: add CONFIG_TPM_LOG_TCG
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -14,6 +14,7 @@ Change-Id: I1997396f24ff6362fe64ac56f8e61efcf2ffb0f7
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/ea92b54d013eb5b3fc82938e4b899bf0ee3e63c0
+[Deividas Nastajus: TPM_LOG_TCG depends on TPM1 && TPM2, as otherwise the format is known at build time; use the new format helpers everywhere]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  src/security/tpm/Kconfig               |  8 +++-

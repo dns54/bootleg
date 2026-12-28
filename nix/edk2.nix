@@ -4,15 +4,20 @@
   runCommand,
   gitMinimal,
   ipxe,
+  patchFiles,
   inputs,
 }:
 let
-  ipxeDriver = ipxe.override {
-    enableDefaultPlatformTargets = false;
-    additionalTargets."bin-x86_64-efi/ipxe.efidrv" = null;
-    firmwareBinary = "ipxe.efidrv";
-    additionalOptions = [ "EFI_DOWNGRADE_UX" ];
-  };
+  ipxeDriver =
+    (ipxe.override {
+      enableDefaultPlatformTargets = false;
+      additionalTargets."bin-x86_64-efi/ipxe.efidrv" = null;
+      firmwareBinary = "ipxe.efidrv";
+      additionalOptions = [ "EFI_DOWNGRADE_UX" ];
+    }).overrideAttrs
+      (old: {
+        patches = (old.patches or [ ]) ++ patchFiles ../patches/ipxe;
+      });
 in
 runCommand "edk2-bootleg-src"
   {
@@ -27,13 +32,7 @@ runCommand "edk2-bootleg-src"
   ''
     cp -r ${inputs.edk2} $out
     chmod -R u+w $out
-    for p in ${
-      lib.escapeShellArgs (
-        builtins.filter (p: lib.hasSuffix ".patch" (toString p)) (
-          lib.filesystem.listFilesRecursive ../patches/edk2
-        )
-      )
-    }; do
+    for p in ${lib.escapeShellArgs (patchFiles ../patches/edk2)}; do
       git -C $out apply --whitespace=nowarn "$p"
     done
     install -Dm644 -t $out/UefiPayloadPkg/NetworkDrivers ${ipxeDriver}/ipxe.efidrv

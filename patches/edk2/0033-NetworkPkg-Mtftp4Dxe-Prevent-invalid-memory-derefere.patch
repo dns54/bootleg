@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Michael Kubacki <michael.kubacki@microsoft.com>
+Date: Tue, 3 Feb 2026 18:24:48 -0500
+Subject: [PATCH 33/46] NetworkPkg/Mtftp4Dxe: Prevent invalid memory dereference
+ during MTFTP poll
+
+Sequence of events:
+
+1. Mtftp4Driver.c: In `Mtftp4DriverBindingStart()`,
+  `Mtftp4CreateService()` is called to create the periodic timer event
+  for notification function `Mtftp4OnTimerTick()` at `TPL_CALLBACK`.
+2. Mtftp4Driver.c: `Mtftp4DriverBindingStart()` starts the timer by
+   calling `gBS->SetTimer (MtftpSb->Timer, TimerPeriodic,
+   TICKS_PER_SECOND)`
+3. Eventually, `Mtftp4Start()` is called to interact with a MTFTPv4
+   server (from a function like `EfiMtftp4ReadFile()` in
+   `EFI_MTFTP4_PROTOCOL`)
+4. Toward the end of this function the condition `Token->Event != NULL`
+   returns false, so execution continues to a loop that continuously calls
+   `Poll()` in `EFI_MTFTP4_PROTOCOL` while `Token->Status == EFI_NOT_READY`
+
+In the above sequence, `Mtftp4Start()` was invoked at `TPL_APPLICATION`.
+
+Now, the MTFTP protocol functions are being used as needed to transmit
+and receive data files.
+
+The functions that depend on processing incoming/outgoing data packets
+all eventually call `Mtftp4Start()`. These functions include:
+
+  - `EfiMtftp4ReadDirectory()`
+  - `EfiMtftp4ReadFile()`
+  - `EfiMtftp4WriteFile()`
+Link: https://github.com/tianocore/edk2/commit/9b66a518eeb2b45634b7f7768813dad6fadc6803
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ NetworkPkg/Mtftp4Dxe/Mtftp4Impl.c    | 7 +++++++
+ NetworkPkg/Mtftp6Dxe/Mtftp6Support.c | 7 +++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/NetworkPkg/Mtftp4Dxe/Mtftp4Impl.c b/NetworkPkg/Mtftp4Dxe/Mtftp4Impl.c
+index 211ddbcdcc..1654bd2350 100644
+--- a/NetworkPkg/Mtftp4Dxe/Mtftp4Impl.c
++++ b/NetworkPkg/Mtftp4Dxe/Mtftp4Impl.c
+@@ -517,7 +517,14 @@ Mtftp4Start (
+   // instance for synchronous operation.
+   //
+   while (Token->Status == EFI_NOT_READY) {
++    //
++    // If disconnect occurs outside the execution of This->Poll(),
++    // then Token->Poll() will execute and get a non-EFI_NOT_READY
++    // status that breaks the loop.
++    //
++    OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+     This->Poll (This);
++    gBS->RestoreTPL (OldTpl);
+   }
+ 
+   return Token->Status;
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c
+index 582634fb2d..5d1aa0fba6 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c
+@@ -1135,7 +1135,14 @@ Mtftp6OperationStart (
+ 
+   if (Token->Event == NULL) {
+     while (Token->Status == EFI_NOT_READY) {
++      //
++      // If disconnect occurs outside the execution of This->Poll(),
++      // then Token->Poll() will execute and get a non-EFI_NOT_READY
++      // status that breaks the loop.
++      //
++      Instance->OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+       This->Poll (This);
++      gBS->RestoreTPL (Instance->OldTpl);
+     }
+ 
+     return Token->Status;

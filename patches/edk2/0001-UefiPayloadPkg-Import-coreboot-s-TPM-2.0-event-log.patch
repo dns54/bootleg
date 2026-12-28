@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 01:57:30 +0200
-Subject: [PATCH 01/25] UefiPayloadPkg: Import coreboot's TPM 2.0 event log
+Subject: [PATCH 01/46] UefiPayloadPkg: Import coreboot's TPM 2.0 event log
 
 coreboot measures its own stages into the TPM and keeps a TCG TPM 2.0
 event log in CBMEM. Tcg2Dxe starts a separate EFI event log, so without

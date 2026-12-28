@@ -1,0 +1,297 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aaron Pop <aaronpop@microsoft.com>
+Date: Wed, 9 Sep 2026 15:01:37 -0700
+Subject: [PATCH 36/46] NetworkPkg: Handle MTFTP network buffer failures
+
+CodeQL static analysis reports potential NULL pointer dereferences in
+the MTFTPv4 and MTFTPv6 drivers. NetbufAllocSpace() and NetbufGetByte()
+may return NULL, but several request, response, and retransmission paths
+only verify their return values with ASSERT(). Because ASSERT() checks
+are removed from release builds, these paths may continue and
+dereference a NULL pointer.
+
+Add runtime NULL checks to the MTFTPv4 and MTFTPv6 read, write, and
+support paths. Free partially constructed packets after allocation
+failures and return EFI_OUT_OF_RESOURCES. For failures to access packet
+data in transmit and retransmit paths, return EFI_DEVICE_ERROR. Input
+paths use their existing exit handling to release resources and report
+the failure.
+
+This prevents NULL pointer dereferences, avoids leaking partially
+constructed packets, and resolves the CodeQL static scanning failures.
+
+Signed-off-by: Aaron Pop <aaronpop@microsoft.com>
+Link: https://github.com/tianocore/edk2/commit/d83fca23a26d7c17eea1b5a0099a08419a170401
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ NetworkPkg/Mtftp4Dxe/Mtftp4Rrq.c     | 12 ++++++++++--
+ NetworkPkg/Mtftp4Dxe/Mtftp4Support.c | 24 ++++++++++++++++++++----
+ NetworkPkg/Mtftp4Dxe/Mtftp4Wrq.c     | 27 +++++++++++++++++++++++----
+ NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c     | 12 ++++++++++--
+ NetworkPkg/Mtftp6Dxe/Mtftp6Support.c | 11 +++++++++--
+ NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c     | 27 +++++++++++++++++++++++----
+ 6 files changed, 95 insertions(+), 18 deletions(-)
+
+diff --git a/NetworkPkg/Mtftp4Dxe/Mtftp4Rrq.c b/NetworkPkg/Mtftp4Dxe/Mtftp4Rrq.c
+index 27d23b5e2c..6c443207be 100644
+--- a/NetworkPkg/Mtftp4Dxe/Mtftp4Rrq.c
++++ b/NetworkPkg/Mtftp4Dxe/Mtftp4Rrq.c
+@@ -101,7 +101,11 @@ Mtftp4RrqSendAck (
+                                sizeof (EFI_MTFTP4_ACK_HEADER),
+                                FALSE
+                                );
+-  ASSERT (Ack != NULL);
++  if (Ack == NULL) {
++    ASSERT (Ack != NULL);
++    NetbufFree (Packet);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   Ack->Ack.OpCode   = HTONS (EFI_MTFTP4_OPCODE_ACK);
+   Ack->Ack.Block[0] = HTONS (BlkNo);
+@@ -710,7 +714,11 @@ Mtftp4RrqInput (
+     NetbufCopy (UdpPacket, 0, Len, (UINT8 *)Packet);
+   } else {
+     Packet = (EFI_MTFTP4_PACKET *)NetbufGetByte (UdpPacket, 0, NULL);
+-    ASSERT (Packet != NULL);
++    if (Packet == NULL) {
++      ASSERT (Packet != NULL);
++      Status = EFI_DEVICE_ERROR;
++      goto ON_EXIT;
++    }
+   }
+ 
+   Opcode = NTOHS (Packet->OpCode);
+diff --git a/NetworkPkg/Mtftp4Dxe/Mtftp4Support.c b/NetworkPkg/Mtftp4Dxe/Mtftp4Support.c
+index d303083977..0b139cc68e 100644
+--- a/NetworkPkg/Mtftp4Dxe/Mtftp4Support.c
++++ b/NetworkPkg/Mtftp4Dxe/Mtftp4Support.c
+@@ -303,7 +303,11 @@ Mtftp4SendRequest (
+   }
+ 
+   Packet = (EFI_MTFTP4_PACKET *)NetbufAllocSpace (Nbuf, BufferLength, FALSE);
+-  ASSERT (Packet != NULL);
++  if (Packet == NULL) {
++    ASSERT (Packet != NULL);
++    NetbufFree (Nbuf);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   Packet->OpCode = HTONS (Instance->Operation);
+   BufferLength  -= sizeof (Packet->OpCode);
+@@ -366,7 +370,11 @@ Mtftp4SendError (
+   }
+ 
+   TftpError = (EFI_MTFTP4_PACKET *)NetbufAllocSpace (Packet, Len, FALSE);
+-  ASSERT (TftpError != NULL);
++  if (TftpError == NULL) {
++    ASSERT (TftpError != NULL);
++    NetbufFree (Packet);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   TftpError->OpCode          = HTONS (EFI_MTFTP4_OPCODE_ERROR);
+   TftpError->Error.ErrorCode = HTONS (ErrCode);
+@@ -462,7 +470,11 @@ Mtftp4SendPacket (
+   // to the connected port
+   //
+   Buffer = NetbufGetByte (Packet, 0, NULL);
+-  ASSERT (Buffer != NULL);
++  if (Buffer == NULL) {
++    ASSERT (Buffer != NULL);
++    return EFI_DEVICE_ERROR;
++  }
++
+   OpCode = NTOHS (*(UINT16 *)Buffer);
+ 
+   if ((OpCode == EFI_MTFTP4_OPCODE_RRQ) ||
+@@ -520,7 +532,11 @@ Mtftp4Retransmit (
+   // Set the requests to the listening port, other packets to the connected port
+   //
+   Buffer = NetbufGetByte (Instance->LastPacket, 0, NULL);
+-  ASSERT (Buffer != NULL);
++  if (Buffer == NULL) {
++    ASSERT (Buffer != NULL);
++    return EFI_DEVICE_ERROR;
++  }
++
+   OpCode = NTOHS (*(UINT16 *)Buffer);
+ 
+   if ((OpCode == EFI_MTFTP4_OPCODE_RRQ) || (OpCode == EFI_MTFTP4_OPCODE_DIR) ||
+diff --git a/NetworkPkg/Mtftp4Dxe/Mtftp4Wrq.c b/NetworkPkg/Mtftp4Dxe/Mtftp4Wrq.c
+index 9ebefc74ec..126a3087d8 100644
+--- a/NetworkPkg/Mtftp4Dxe/Mtftp4Wrq.c
++++ b/NetworkPkg/Mtftp4Dxe/Mtftp4Wrq.c
+@@ -44,7 +44,11 @@ Mtftp4WrqSendBlock (
+   }
+ 
+   Packet = (EFI_MTFTP4_PACKET *)NetbufAllocSpace (UdpPacket, MTFTP4_DATA_HEAD_LEN, FALSE);
+-  ASSERT (Packet != NULL);
++  if (Packet == NULL) {
++    ASSERT (Packet != NULL);
++    NetbufFree (UdpPacket);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   Packet->Data.OpCode = HTONS (EFI_MTFTP4_OPCODE_DATA);
+   Packet->Data.Block  = HTONS (BlockNum);
+@@ -65,7 +69,12 @@ Mtftp4WrqSendBlock (
+     }
+ 
+     if (DataLen > 0) {
+-      NetbufAllocSpace (UdpPacket, DataLen, FALSE);
++      if (NetbufAllocSpace (UdpPacket, DataLen, FALSE) == NULL) {
++        ASSERT (FALSE);
++        NetbufFree (UdpPacket);
++        return EFI_OUT_OF_RESOURCES;
++      }
++
+       CopyMem (Packet->Data.Data, (UINT8 *)Token->Buffer + Start, DataLen);
+     }
+   } else {
+@@ -104,7 +113,13 @@ Mtftp4WrqSendBlock (
+     }
+ 
+     if (DataLen > 0) {
+-      NetbufAllocSpace (UdpPacket, DataLen, FALSE);
++      if (NetbufAllocSpace (UdpPacket, DataLen, FALSE) == NULL) {
++        ASSERT (FALSE);
++        FreePool (DataBuf);
++        NetbufFree (UdpPacket);
++        return EFI_OUT_OF_RESOURCES;
++      }
++
+       CopyMem (Packet->Data.Data, DataBuf, DataLen);
+       FreePool (DataBuf);
+     }
+@@ -387,7 +402,11 @@ Mtftp4WrqInput (
+     NetbufCopy (UdpPacket, 0, Len, (UINT8 *)Packet);
+   } else {
+     Packet = (EFI_MTFTP4_PACKET *)NetbufGetByte (UdpPacket, 0, NULL);
+-    ASSERT (Packet != NULL);
++    if (Packet == NULL) {
++      ASSERT (Packet != NULL);
++      Status = EFI_DEVICE_ERROR;
++      goto ON_EXIT;
++    }
+   }
+ 
+   Opcode = NTOHS (Packet->OpCode);
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c
+index 23575ba6fa..785711ea9c 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Rrq.c
+@@ -44,7 +44,11 @@ Mtftp6RrqSendAck (
+                                sizeof (EFI_MTFTP6_ACK_HEADER),
+                                FALSE
+                                );
+-  ASSERT (Ack != NULL);
++  if (Ack == NULL) {
++    ASSERT (Ack != NULL);
++    NetbufFree (Packet);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   Ack->Ack.OpCode   = HTONS (EFI_MTFTP6_OPCODE_ACK);
+   Ack->Ack.Block[0] = HTONS (BlockNum);
+@@ -755,7 +759,11 @@ Mtftp6RrqInput (
+     NetbufCopy (UdpPacket, 0, Len, (UINT8 *)Packet);
+   } else {
+     Packet = (EFI_MTFTP6_PACKET *)NetbufGetByte (UdpPacket, 0, NULL);
+-    ASSERT (Packet != NULL);
++    if (Packet == NULL) {
++      ASSERT (Packet != NULL);
++      Status = EFI_DEVICE_ERROR;
++      goto ON_EXIT;
++    }
+   }
+ 
+   Opcode = NTOHS (Packet->OpCode);
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c
+index 5d1aa0fba6..315fbf828a 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Support.c
+@@ -515,7 +515,11 @@ Mtftp6SendRequest (
+   // Copy the opcode, filename and mode into packet.
+   //
+   Packet = (EFI_MTFTP6_PACKET *)NetbufAllocSpace (Nbuf, BufferLength, FALSE);
+-  ASSERT (Packet != NULL);
++  if (Packet == NULL) {
++    ASSERT (Packet != NULL);
++    NetbufFree (Nbuf);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   Packet->OpCode = HTONS (Operation);
+   BufferLength  -= sizeof (Packet->OpCode);
+@@ -673,7 +677,10 @@ Mtftp6TransmitPacket (
+   Instance->PacketToLive = Instance->IsMaster ? Instance->Timeout : (Instance->Timeout * 2);
+ 
+   Temp = (UINT16 *)NetbufGetByte (Packet, 0, NULL);
+-  ASSERT (Temp != NULL);
++  if (Temp == NULL) {
++    ASSERT (Temp != NULL);
++    return EFI_DEVICE_ERROR;
++  }
+ 
+   Value  = *Temp;
+   OpCode = NTOHS (Value);
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c
+index cf1e909d3f..4f8e867948 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Wrq.c
+@@ -48,7 +48,11 @@ Mtftp6WrqSendBlock (
+                                   MTFTP6_DATA_HEAD_LEN,
+                                   FALSE
+                                   );
+-  ASSERT (Packet != NULL);
++  if (Packet == NULL) {
++    ASSERT (Packet != NULL);
++    NetbufFree (UdpPacket);
++    return EFI_OUT_OF_RESOURCES;
++  }
+ 
+   Packet->Data.OpCode = HTONS (EFI_MTFTP6_OPCODE_DATA);
+   Packet->Data.Block  = HTONS (BlockNum);
+@@ -69,7 +73,12 @@ Mtftp6WrqSendBlock (
+     }
+ 
+     if (DataLen > 0) {
+-      NetbufAllocSpace (UdpPacket, DataLen, FALSE);
++      if (NetbufAllocSpace (UdpPacket, DataLen, FALSE) == NULL) {
++        ASSERT (FALSE);
++        NetbufFree (UdpPacket);
++        return EFI_OUT_OF_RESOURCES;
++      }
++
+       CopyMem (Packet->Data.Data, (UINT8 *)Token->Buffer + Start, DataLen);
+     }
+   } else {
+@@ -102,7 +111,13 @@ Mtftp6WrqSendBlock (
+     }
+ 
+     if (DataLen > 0) {
+-      NetbufAllocSpace (UdpPacket, DataLen, FALSE);
++      if (NetbufAllocSpace (UdpPacket, DataLen, FALSE) == NULL) {
++        ASSERT (FALSE);
++        gBS->FreePool (DataBuf);
++        NetbufFree (UdpPacket);
++        return EFI_OUT_OF_RESOURCES;
++      }
++
+       CopyMem (Packet->Data.Data, DataBuf, DataLen);
+       gBS->FreePool (DataBuf);
+     }
+@@ -436,7 +451,11 @@ Mtftp6WrqInput (
+     NetbufCopy (UdpPacket, 0, Len, (UINT8 *)Packet);
+   } else {
+     Packet = (EFI_MTFTP6_PACKET *)NetbufGetByte (UdpPacket, 0, NULL);
+-    ASSERT (Packet != NULL);
++    if (Packet == NULL) {
++      ASSERT (Packet != NULL);
++      Status = EFI_DEVICE_ERROR;
++      goto ON_EXIT;
++    }
+   }
+ 
+   Opcode = NTOHS (Packet->OpCode);

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Sat, 13 Dec 2025 16:47:57 +0200
-Subject: [PATCH 08/26] security/tpm: stop using fixed-size entries in TPM 2.0
+Subject: [PATCH 08/28] security/tpm: stop using fixed-size entries in TPM 2.0
  log
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -26,17 +26,20 @@ Link: https://github.com/Dasharo/coreboot/commit/57cc536cd0f84211a6df671a77fde0f
 [Deividas Nastajus: added tpm2_alg_to_vb2_hash() to logs.h, from Dasharo's 736ddd903d75; tpm2_log_startup_locality() left out, nothing calls it; hardened offset/size/digest validation and use memmove() in write_log_event()]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tpm2_log_serialized.h |   64 ++++++++++++----------------------------
- src/security/tpm/tspi/log-tpm2.c       |  346 ++++++++++++++++++++++++++++++----------
- src/security/tpm/tspi/logs.h           |   17 +++++++++++++++++
- 3 files changed, 290 insertions(+), 137 deletions(-)
+ src/security/tpm/tpm2_log_serialized.h |  65 ++---
+ src/security/tpm/tspi/log-tpm2.c       | 340 ++++++++++++++++++-------
+ src/security/tpm/tspi/logs.h           |  17 ++
+ 3 files changed, 287 insertions(+), 135 deletions(-)
 
 diff --git a/src/security/tpm/tpm2_log_serialized.h b/src/security/tpm/tpm2_log_serialized.h
-index aaaf576e..cc655b4b 100644
+index aaaf576e..f9a433dd 100644
 --- a/src/security/tpm/tpm2_log_serialized.h
 +++ b/src/security/tpm/tpm2_log_serialized.h
-@@ -9,62 +9,36 @@
- #define TPM_20_LOG_DATA_MAX_LENGTH 50
+@@ -6,65 +6,38 @@
+ #include <commonlib/bsd/tpm_log_defs.h>
+ 
+ #define TPM_20_SPEC_ID_EVENT_SIGNATURE "Spec ID Event03"
+-#define TPM_20_LOG_DATA_MAX_LENGTH 50
  
  #define TPM_20_LOG_VI_MAGIC 0x32544243 /* "CBT2" in LE */
 -#define TPM_20_LOG_VI_MAJOR 1
@@ -118,7 +121,7 @@ index aaaf576e..cc655b4b 100644
  
  #endif
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index c6eefba7..1b9618c0 100644
+index c6eefba7..1b4dd837 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
 @@ -12,6 +12,7 @@
@@ -294,30 +297,30 @@ index c6eefba7..1b9618c0 100644
 -	hash_size = vb2_digest_size(tpm_log_alg());
 -	alg_name = vb2_get_hash_algorithm_name(tpm_log_alg());
 +	bottom = get_log_bottom(tclt);
- 
--	printk(BIOS_INFO, "coreboot TPM 2.0 measurements:\n\n");
--	for (i = 0; i < le16toh(tclt->vendor.num_entries); i++) {
--		struct tpm_2_log_entry *tce = &tclt->entries[i];
++
 +	offset = 0;
 +	while (parse_log_event(bottom, &ev, &offset)) {
 +		uint32_t i;
  
--		printk(BIOS_INFO, " PCR-%u ", le32toh(tce->pcr));
+-	printk(BIOS_INFO, "coreboot TPM 2.0 measurements:\n\n");
+-	for (i = 0; i < le16toh(tclt->vendor.num_entries); i++) {
+-		struct tpm_2_log_entry *tce = &tclt->entries[i];
 +		size_t name_len = ev.name_len;
 +		if (name_len > 0 && ev.name[name_len - 1] == '\0')
 +			name_len--;
 +		printk(BIOS_INFO, " PCR-%u [%.*s]:\n", ev.pcr, (int)name_len, ev.name);
  
--		for (j = 0; j < hash_size; j++)
--			printk(BIOS_INFO, "%02x", tce->digest[j]);
+-		printk(BIOS_INFO, " PCR-%u ", le32toh(tce->pcr));
 +		for (i = 0; i < ev.digest_count; ++i) {
 +			enum vb2_hash_algorithm hash_type;
 +			int digest_size, j;
  
--		printk(BIOS_INFO, " %s [%s]\n", alg_name, tce->data);
+-		for (j = 0; j < hash_size; j++)
+-			printk(BIOS_INFO, "%02x", tce->digest[j]);
 +			hash_type = ev.digests[i].hash_type;
 +			digest_size = vb2_digest_size(hash_type);
-+
+ 
+-		printk(BIOS_INFO, " %s [%s]\n", alg_name, tce->data);
 +			printk(BIOS_INFO, "  %6s: ", vb2_get_hash_algorithm_name(hash_type));
 +			for (j = 0; j < digest_size; ++j)
 +				printk(BIOS_INFO, "%02x", ev.digests[i].hash[j]);
@@ -383,9 +386,11 @@ index c6eefba7..1b9618c0 100644
 +
 +	if (!digests) {
 +		printk(BIOS_WARNING, "TPM LOG: no digests provided\n");
-+		return;
-+	}
-+
+ 		return;
+ 	}
+ 
+-	if (digests[1].hash_type != VB2_HASH_INVALID) {
+-		printk(BIOS_WARNING, "TPM LOG: can't handle multiple banks\n");
 +	size_t needed_size = 4 * sizeof(uint32_t) + data_len;
 +	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i) {
 +		size_t hash_size = vb2_digest_size(digests[i].hash_type);
@@ -399,9 +404,11 @@ index c6eefba7..1b9618c0 100644
 +	}
 +	if (count == 0) {
 +		printk(BIOS_WARNING, "TPM LOG: no digests provided\n");
-+		return;
-+	}
-+
+ 		return;
+ 	}
+ 
+-	if (le16toh(tclt->vendor.num_entries) >= le16toh(tclt->vendor.max_entries)) {
+-		printk(BIOS_WARNING, "TPM LOG: log table is full\n");
 +	struct tpm_2_log_bottom *bottom = get_log_bottom(tclt);
 +	const uint16_t next_offset = le16toh(bottom->next_offset);
 +	const uint16_t max_offset = le16toh(bottom->max_offset);
@@ -411,13 +418,15 @@ index c6eefba7..1b9618c0 100644
  		return;
  	}
  
--	if (digests[1].hash_type != VB2_HASH_INVALID) {
--		printk(BIOS_WARNING, "TPM LOG: can't handle multiple banks\n");
+-	tce = &tclt->entries[le16toh(tclt->vendor.num_entries)];
+-	tclt->vendor.num_entries = htole16(le16toh(tclt->vendor.num_entries) + 1);
 +	struct obuf ob;
 +	obuf_init(&ob, &bottom->events[next_offset], max_offset - next_offset);
 +
 +	write_log_event(&ob, data, data_len, pcr, type, digests);
-+
+ 
+-	tce->pcr = htole32(pcr);
+-	tce->event_type = htole32(EV_ACTION);
 +	bottom->next_offset = htole16(next_offset + needed_size);
 +	bottom->num_entries = htole16(le16toh(bottom->num_entries) + 1);
 +}
@@ -427,26 +436,17 @@ index c6eefba7..1b9618c0 100644
 +	struct tpm_2_log_table *tclt = tpm_log_init();
 +	if (!tclt) {
 +		printk(BIOS_WARNING, "TPM LOG: non-existent!\n");
- 		return;
- 	}
++		return;
++	}
  
--	if (le16toh(tclt->vendor.num_entries) >= le16toh(tclt->vendor.max_entries)) {
--		printk(BIOS_WARNING, "TPM LOG: log table is full\n");
-+	if (!name) {
-+		printk(BIOS_WARNING, "TPM LOG: entry name not set\n");
- 		return;
- 	}
- 
--	tce = &tclt->entries[le16toh(tclt->vendor.num_entries)];
--	tclt->vendor.num_entries = htole16(le16toh(tclt->vendor.num_entries) + 1);
--
--	tce->pcr = htole32(pcr);
--	tce->event_type = htole32(EV_ACTION);
--
 -	tce->digest_count = htole32(1);
 -	tce->digest_type = htole16(tpm2_alg_from_vb2_hash(tpm_log_alg()));
 -	memcpy(tce->digest, digests[0].hash, vb2_digest_size(tpm_log_alg()));
--
++	if (!name) {
++		printk(BIOS_WARNING, "TPM LOG: entry name not set\n");
++		return;
++	}
+ 
 -	tce->data_length = htole32(sizeof(tce->data));
 -	strncpy((char *)tce->data, name, sizeof(tce->data) - 1);
 -	tce->data[sizeof(tce->data) - 1] = '\0';
@@ -479,24 +479,24 @@ index c6eefba7..1b9618c0 100644
 +			++idx;
 +			continue;
 +		}
-+
+ 
+-	digests[0].hash_type = tpm_log_alg(); /* We validate algorithm on addition */
+-	digests[0].hash = tce->digest;
+-	digests[1].hash_type = VB2_HASH_INVALID;
 +		uint32_t i;
 +		for (i = 0; i < ev.digest_count; ++i)
 +			digests[i] = ev.digests[i];
 +		digests[ev.digest_count].hash_type = VB2_HASH_INVALID;
  
--	digests[0].hash_type = tpm_log_alg(); /* We validate algorithm on addition */
--	digests[0].hash = tce->digest;
--	digests[1].hash_type = VB2_HASH_INVALID;
+-	*pcr = le32toh(tce->pcr);
+-	*event_name = (char *)tce->data;
+-	return 0;
 +		*pcr = ev.pcr;
 +		*event_name = (ev.name_len > 0 && ev.name[ev.name_len - 1] == '\0') ?
 +			      ev.name : "";
 +		return 0;
 +	}
- 
--	*pcr = le32toh(tce->pcr);
--	*event_name = (char *)tce->data;
--	return 0;
++
 +	return 1;
  }
  
@@ -543,7 +543,9 @@ index c6eefba7..1b9618c0 100644
 -	const struct tpm_2_log_table *from_log = from;
 -	struct tpm_2_log_table *to_log = to;
 -	int i;
--
++	const struct tpm_2_log_bottom *from_bottom = get_log_bottom(from);
++	struct tpm_2_log_bottom *to_bottom = get_log_bottom(to);
+ 
 -	for (i = 0; i < le16toh(from_log->vendor.num_entries); i++) {
 -		if (le16toh(to_log->vendor.num_entries) >= le16toh(to_log->vendor.max_entries)) {
 -			printk(BIOS_WARNING, "TPM LOG: log table is full\n");
@@ -553,9 +555,7 @@ index c6eefba7..1b9618c0 100644
 -		struct tpm_2_log_entry *tce =
 -			&to_log->entries[le16toh(to_log->vendor.num_entries)];
 -		to_log->vendor.num_entries = htole16(le16toh(to_log->vendor.num_entries) + 1);
-+	const struct tpm_2_log_bottom *from_bottom = get_log_bottom(from);
-+	struct tpm_2_log_bottom *to_bottom = get_log_bottom(to);
- 
+-
 -		tce->pcr = from_log->entries[i].pcr;
 -		tce->event_type = from_log->entries[i].event_type;
 -

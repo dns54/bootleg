@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 22:43:45 +0200
-Subject: [PATCH 16/25] UefiPayloadPkg/CfrSetupMenuDxe: Split the forms into
+Subject: [PATCH 16/46] UefiPayloadPkg/CfrSetupMenuDxe: Split the forms into
  two menus
 
 All CFR forms share one page, the Platform Setup Menu, so the options
@@ -13,7 +13,8 @@ menu is its own package list, as Device Manager only looks at the first
 formset of one, and is published only when it gets forms. A form stays
 a section of its menu, as before.
 
-Option variables don't change, only where the options show up.
+Option variables don't change, only where the options show up. Suppressed
+forms are skipped, so their variables are neither created nor locked.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---

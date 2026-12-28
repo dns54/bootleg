@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Micha=C5=82=20Kope=C4=87?= <michal.kopec@3mdeb.com>
 Date: Wed, 29 Apr 2026 11:52:56 +0200
-Subject: [PATCH 13/26] security/tpm: keep CBMEM TPM 2.0 log header consistent
+Subject: [PATCH 13/28] security/tpm: keep CBMEM TPM 2.0 log header consistent
  with pre-RAM
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -40,14 +40,14 @@ Link: https://github.com/Dasharo/coreboot/commit/564c563574bfe0b19d555f185baf73d
 [Deividas Nastajus: added tpm2_log_header_valid(), empty-log realignment and digest/header checks in add_log_table_entry(), and pre-access region bounds guards for _tpm_log]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tspi/log-tpm2.c |  237 ++++++++++++++++++++++++++++++++++++++++-------
+ src/security/tpm/tspi/log-tpm2.c | 237 ++++++++++++++++++++++++++-----
  1 file changed, 204 insertions(+), 33 deletions(-)
 
 diff --git a/src/security/tpm/tspi/log-tpm2.c b/src/security/tpm/tspi/log-tpm2.c
-index 0c42b9dc..f2fdce96 100644
+index d8f0c6c9..d3dace23 100644
 --- a/src/security/tpm/tspi/log-tpm2.c
 +++ b/src/security/tpm/tspi/log-tpm2.c
-@@ -177,6 +177,43 @@ static size_t get_log_footprint(const struct tpm_2_log_table *tclt)
+@@ -180,6 +180,43 @@ static size_t get_log_footprint(const struct tpm_2_log_table *tclt)
  		le16toh(get_log_bottom(tclt)->next_offset);
  }
  
@@ -91,7 +91,7 @@ index 0c42b9dc..f2fdce96 100644
  void *tpm2_log_cbmem_init(void)
  {
  	static struct tpm_2_log_table *tclt;
-@@ -184,48 +221,75 @@ void *tpm2_log_cbmem_init(void)
+@@ -187,48 +224,75 @@ void *tpm2_log_cbmem_init(void)
  		return tclt;
  
  	if (ENV_HAS_CBMEM) {
@@ -186,7 +186,7 @@ index 0c42b9dc..f2fdce96 100644
  		bottom = get_log_bottom(tclt);
  		bottom->vendor_info_size = TPM_20_VENDOR_INFO_SIZE;
  		bottom->reserved = 0;
-@@ -305,7 +369,7 @@ void tpm2_log_dump(void)
+@@ -308,7 +372,7 @@ void tpm2_log_dump(void)
  	const struct tpm_2_log_bottom *bottom;
  
  	tclt = tpm_log_init();
@@ -195,7 +195,7 @@ index 0c42b9dc..f2fdce96 100644
  		return;
  
  	bottom = get_log_bottom(tclt);
-@@ -391,17 +455,19 @@ static void add_log_table_entry(struct tpm_2_log_table *tclt,
+@@ -394,17 +458,19 @@ static void add_log_table_entry(struct tpm_2_log_table *tclt,
  
  	size_t needed_size = 4 * sizeof(uint32_t) + data_len;
  	for (i = 0; digests[i].hash_type != VB2_HASH_INVALID; ++i) {
@@ -220,11 +220,10 @@ index 0c42b9dc..f2fdce96 100644
  		return;
  	}
  
-@@ -430,6 +496,14 @@ void tpm2_log_add_table_entry(const char *name, uint32_t pcr, const struct tpm_d
- 		printk(BIOS_WARNING, "TPM LOG: non-existent!\n");
+@@ -434,6 +500,14 @@ void tpm2_log_add_table_entry(const char *name, uint32_t pcr, const struct tpm_d
  		return;
  	}
-+
+ 
 +	if (!tpm2_log_header_valid(tclt)) {
 +		printk(BIOS_WARNING, "TPM LOG: invalid log header!\n");
 +		return;
@@ -232,10 +231,11 @@ index 0c42b9dc..f2fdce96 100644
 +
 +	if (le16toh(get_log_bottom(tclt)->num_entries) == 0)
 +		tpm2_log_align_with_tpm();
- 
++
  	if (!name) {
  		printk(BIOS_WARNING, "TPM LOG: entry name not set\n");
-@@ -448,7 +522,7 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
+ 		return;
+@@ -451,7 +525,7 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
  	struct tpm_2_log_bottom *bottom;
  
  	tclt = tpm_log_init();
@@ -244,7 +244,7 @@ index 0c42b9dc..f2fdce96 100644
  		return 1;
  
  	bottom = get_log_bottom(tclt);
-@@ -480,6 +554,14 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
+@@ -483,6 +557,14 @@ int tpm2_log_get(int entry_idx, int *pcr, struct tpm_digest *digests, const char
  uint16_t tpm2_log_get_size(const void *log_table)
  {
  	const struct tpm_2_log_table *tclt = log_table;
@@ -259,7 +259,7 @@ index 0c42b9dc..f2fdce96 100644
  	return le16toh(get_log_bottom(tclt)->num_entries);
  }
  
-@@ -501,27 +583,111 @@ void tpm2_preram_log_clear(void)
+@@ -504,27 +586,111 @@ void tpm2_preram_log_clear(void)
  	 * is not fully initialized.
  	 */
  	struct tpm_2_log_table *tclt = (struct tpm_2_log_table *)_tpm_log;
@@ -378,7 +378,7 @@ index 0c42b9dc..f2fdce96 100644
  	to_bottom->num_entries = from_bottom->num_entries;
  	to_bottom->next_offset = from_bottom->next_offset;
  }
-@@ -547,6 +713,11 @@ void tpm2_log_align_with_tpm(void)
+@@ -550,6 +716,11 @@ void tpm2_log_align_with_tpm(void)
  		return;
  	}
  

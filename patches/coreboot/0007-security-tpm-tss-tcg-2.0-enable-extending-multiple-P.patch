@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Fri, 12 Dec 2025 21:20:37 +0200
-Subject: [PATCH 07/26] security/tpm/tss/tcg-2.0: enable extending multiple PCR
+Subject: [PATCH 07/28] security/tpm/tss/tcg-2.0: enable extending multiple PCR
  banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

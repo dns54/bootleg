@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Mon, 15 Dec 2025 21:34:14 +0200
-Subject: [PATCH 10/26] security/vboot/tpm_common.c: support multiple banks
+Subject: [PATCH 10/28] security/vboot/tpm_common.c: support multiple banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -14,16 +14,17 @@ Upstream-Status: Pending
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/7d3c868f72457667c64b77c985351886d6ffcea6
+[Deividas Nastajus: comment updated for several banks; dropped a size check that can't fail]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/vboot/tpm_common.c |   29 ++++++++++++++++++++++-------
- 1 file changed, 22 insertions(+), 7 deletions(-)
+ src/security/vboot/tpm_common.c | 34 +++++++++++++++++----------------
+ 1 file changed, 18 insertions(+), 16 deletions(-)
 
 diff --git a/src/security/vboot/tpm_common.c b/src/security/vboot/tpm_common.c
-index 1f7bd3c1729..04a7dc31805 100644
+index 1f7bd3c1729..b89ceb51c0c 100644
 --- a/src/security/vboot/tpm_common.c
 +++ b/src/security/vboot/tpm_common.c
-@@ -25,7 +25,7 @@ tpm_result_t vboot_setup_tpm(struct vb2_context *ctx)
+@@ -25,32 +25,34 @@ tpm_result_t vboot_setup_tpm(struct vb2_context *ctx)
  tpm_result_t vboot_extend_pcr(struct vb2_context *ctx, int pcr,
  			     enum vb2_pcr_digest which_digest)
  {
@@ -32,7 +33,23 @@ index 1f7bd3c1729..04a7dc31805 100644
  	uint32_t size = sizeof(buffer);
  
  	if (vb2api_get_pcr_digest(ctx, which_digest, buffer, &size) != VB2_SUCCESS)
-@@ -44,13 +44,28 @@ tpm_result_t vboot_extend_pcr(struct vb2_context *ctx, int pcr,
+ 		return TPM_CB_FAIL;
+ 
+ 	/*
+-	 * On TPM 1.2, all PCRs are intended for use with SHA1. We truncate our
+-	 * SHA256 HWID hash to 20 bytes to make it fit. On TPM 2.0, we always
+-	 * want to use the SHA256 banks, even for the boot mode which is
+-	 * technically a SHA1 value for historical reasons. vboot has already
+-	 * zero-extended the buffer to 32 bytes for us, so we just take it like
+-	 * that and pretend it's a SHA256. In practice, this means we never care
+-	 * about the (*size) value returned from vboot (which indicates how many
+-	 * significant bytes vboot wrote, although it always extends zeroes up
+-	 * to the end of the buffer), we always use a hardcoded size instead.
++	 * vboot's digests are a SHA256 (HWID) or, for historical reasons, a
++	 * SHA1 (boot mode), zero-extended to the end of the buffer. We extend
++	 * the same data to every active bank, cut or padded to the bank's
++	 * digest size, so we never care about the (*size) value returned from
++	 * vboot (which indicates how many significant bytes vboot wrote).
  	 */
  	_Static_assert(sizeof(buffer) >= VB2_SHA256_DIGEST_SIZE,
  		       "Buffer needs to be able to fit at least a SHA256");
@@ -50,15 +67,6 @@ index 1f7bd3c1729..04a7dc31805 100644
 +		if (!tpm_log_alg_active(alg))
 +			continue;
 +
-+		if (vb2_digest_size(alg) > sizeof(buffer)) {
-+			printk(BIOS_WARNING,
-+			       "vboot: Not extending %s digest (buffer in %s is too small).\n",
-+			       vb2_get_hash_algorithm_name(alg), __func__);
-+			continue;
-+		}
-+
-+		/* Extending the same data to all banks.  It either gets truncated, fits
-+		   perfectly or is padded with zeroes. */
 +		digests[j].hash = buffer;
 +		digests[j].hash_type = alg;
 +		++j;

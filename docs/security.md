@@ -40,11 +40,15 @@ Default: Microsoft keys enrolled, Secure Boot off.
 
 ## Hardening
 
-1. Administrator password in setup
+1. Admin Password in setup
 2. BIOS Lock on
 3. Secure Boot with own keys
 4. Kernel `lockdown=integrity`
-5. Seal disk keys to PCRs 1 and 7: `systemd-cryptenroll --tpm2-pcrs=1+7`
+5. Seal disk keys to PCRs 1, 2 and 7: `systemd-cryptenroll --tpm2-pcrs=1+2+7`
+
+- PCR 2 has coreboot's own code, so it changes with every firmware update. PCRs 1 and 7 alone don't
+  notice changed firmware, and PCR 1 still changes when an update adds a setup option
+- Keep a recovery key (`systemd-cryptenroll --recovery-key`), and enroll the TPM again after an update
 
 ## TPM and measured boot
 
@@ -56,7 +60,9 @@ Default: Microsoft keys enrolled, Secure Boot off.
 | PCR | Extra measurements |
 |---|---|
 | 1 | Non-volatile coreboot setup options except `clear_intrusion` (`EV_EFI_VARIABLE_DRIVER_CONFIG`, name order); chassis intrusion and RTC power lost (when Chassis Intrusion is not Disabled), without a log entry if they happen during sleep |
+| 2 | coreboot's code and data: the CBFS files it loads |
 | 7 | Secure Boot variables |
 
 - Platform hierarchy: random password after physical-presence requests. Owner and lockout operations unaffected
 - TPM pin lock: LPC and `PLTRST#` GPIO pads are locked against OS reconfiguration (blocks TPM-reset PCR replay)
+- ME_CNTL (`GPP_B3`) is locked too, so the OS can't use it as the service jumper

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 05:27:53 +0200
-Subject: [PATCH 22/25] FatPkg/EnhancedFatDxe: Stop at a looping directory
+Subject: [PATCH 22/46] FatPkg/EnhancedFatDxe: Stop at a looping directory
  cluster chain
 
 FatPhysicalDirSize() follows a directory's cluster chain until it
@@ -12,39 +12,33 @@ as soon as the volume is mounted, for example when a USB stick is
 plugged in before boot.
 
 Detect cycles immediately with Floyd's tortoise-and-hare algorithm and
-also cap the walk at Volume->MaxCluster, treating looping or oversized
-chains as corrupt, like the free and reserved cases.
+treat such chains as corrupt, like the free and reserved cases.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- FatPkg/EnhancedFatDxe/FileSpace.c |   27 +++++++++++++++++++++++++--
- 1 file changed, 25 insertions(+), 2 deletions(-)
+ FatPkg/EnhancedFatDxe/FileSpace.c | 20 +++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
 
 diff --git a/FatPkg/EnhancedFatDxe/FileSpace.c b/FatPkg/EnhancedFatDxe/FileSpace.c
-index 909d4980..5e62e101 100644
+index 909d4980..9dbc06bd 100644
 --- a/FatPkg/EnhancedFatDxe/FileSpace.c
 +++ b/FatPkg/EnhancedFatDxe/FileSpace.c
-@@ -656,7 +656,10 @@ FatPhysicalDirSize (
+@@ -656,7 +656,9 @@ FatPhysicalDirSize (
    IN UINTN       Cluster
    )
  {
 -  UINTN  Size;
 +  UINTN    Size;
-+  UINTN    Remaining;
 +  UINTN    SlowCluster;
 +  BOOLEAN  AdvanceSlow;
  
    ASSERT_VOLUME_LOCKED (Volume);
    //
-@@ -664,12 +667,20 @@ FatPhysicalDirSize (
+@@ -664,10 +666,14 @@ FatPhysicalDirSize (
    //
    Size = 0;
    //
-+  // A chain can't be longer than the volume's cluster count; a longer one loops.
-+  // Also track a tortoise pointer so short cycles terminate immediately rather than
-+  // walking up to Volume->MaxCluster entries on large FAT32 volumes.
-+  //
-+  Remaining = Volume->MaxCluster;
++  // A second pointer follows at half the speed: if the chain loops, they meet.
 +  //
    // N.B. ".." directories on some media do not contain a starting
    // cluster.  In the case of "." or ".." we don't need the size anyway.
@@ -53,12 +47,9 @@ index 909d4980..5e62e101 100644
 +    SlowCluster = Cluster;
 +    AdvanceSlow = FALSE;
      while (!FAT_END_OF_FAT_CHAIN (Cluster)) {
--      if ((Cluster == FAT_CLUSTER_FREE) || (Cluster >= FAT_CLUSTER_SPECIAL)) {
-+      if ((Cluster == FAT_CLUSTER_FREE) || (Cluster >= FAT_CLUSTER_SPECIAL) || (Remaining-- == 0)) {
+       if ((Cluster == FAT_CLUSTER_FREE) || (Cluster >= FAT_CLUSTER_SPECIAL)) {
          DEBUG (
-           (DEBUG_INIT | DEBUG_ERROR,
-            "FATDirSize: cluster chain corrupt\n")
-@@ -679,6 +690,18 @@ FatPhysicalDirSize (
+@@ -679,6 +685,18 @@ FatPhysicalDirSize (
  
        Size   += Volume->ClusterSize;
        Cluster = FatGetFatEntry (Volume, Cluster);

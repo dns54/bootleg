@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 00:14:25 +0200
-Subject: [PATCH 14/25] UefiPayloadPkg: Offer USB boot only with Enable Boot
+Subject: [PATCH 14/46] UefiPayloadPkg: Offer USB boot only with Enable Boot
  Support on
 
 Dell's setup has "Enable Boot Support" under USB Configuration, which
@@ -9,28 +9,112 @@ keeps the USB ports working but stops the firmware from booting from
 USB storage. coreboot's usb_boot option (CFR) carries it.
 
 Drop USB boot options (a USB node in the device path) in the platform
-boot manager's refresh while the option is off.
+boot manager's refresh while the option is off. Skip USB storage in the
+boot manager's search for \EFI\BOOT\BOOTX64.EFI too, which tries every
+device when a boot option fails, and network devices when the network
+stack is off.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManagerLib/PlatformBootManager.c   |   18 +++++++++++++++++-
- 1 file changed, 17 insertions(+), 1 deletion(-)
+ .../Library/UefiBootManagerLib/BmBoot.c       | 59 ++++++++++++++++++-
+ .../PlatformBootManager.c                     | 19 +++++-
+ 2 files changed, 75 insertions(+), 3 deletions(-)
 
+diff --git a/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c b/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
+index e6bb88b2..b982edd0 100644
+--- a/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
++++ b/MdeModulePkg/Library/UefiBootManagerLib/BmBoot.c
+@@ -680,6 +680,58 @@ BmExpandUsbDevicePath (
+   return NextFullPath;
+ }
+ 
++/**
++  Ask the platform whether it offers a boot option for a device path, so that
++  looking for a short-form path on every device skips the same devices as
++  enumerating the boot options does.
++
++  @param FullPath  The full device path of a boot file.
++
++  @retval TRUE   The platform offers it, or has no say.
++  @retval FALSE  The platform leaves it out.
++**/
++STATIC
++BOOLEAN
++BmPlatformAllowsBootPath (
++  IN  EFI_DEVICE_PATH_PROTOCOL  *FullPath
++  )
++{
++  EFI_STATUS                            Status;
++  EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL  *PlatformBootManager;
++  EFI_BOOT_MANAGER_LOAD_OPTION          Option;
++  EFI_BOOT_MANAGER_LOAD_OPTION          *UpdatedOptions;
++  UINTN                                 UpdatedCount;
++
++  Status = gBS->LocateProtocol (&gEdkiiPlatformBootManagerProtocolGuid, NULL, (VOID **)&PlatformBootManager);
++  if (EFI_ERROR (Status)) {
++    return TRUE;
++  }
++
++  Status = EfiBootManagerInitializeLoadOption (
++             &Option,
++             LoadOptionNumberUnassigned,
++             LoadOptionTypeBoot,
++             LOAD_OPTION_ACTIVE,
++             L"",
++             FullPath,
++             NULL,
++             0
++             );
++  if (EFI_ERROR (Status)) {
++    return TRUE;
++  }
++
++  UpdatedCount = 1;
++  Status       = PlatformBootManager->RefreshAllBootOptions (&Option, 1, &UpdatedOptions, &UpdatedCount);
++  if (!EFI_ERROR (Status)) {
++    EfiBootManagerFreeLoadOptions (UpdatedOptions, UpdatedCount);
++  }
++
++  EfiBootManagerFreeLoadOption (&Option);
++
++  return (BOOLEAN)(EFI_ERROR (Status) || (UpdatedCount != 0));
++}
++
+ /**
+   Expand File-path device path node to be full device path in platform.
+ 
+@@ -735,10 +787,13 @@ BmExpandFileDevicePath (
+           goto Exit;
+         }
+ 
+-        if (GetNext) {
++        if (GetNext && BmPlatformAllowsBootPath (NextFullPath)) {
+           break;
+         } else {
+-          GetNext = (BOOLEAN)(CompareMem (NextFullPath, FullPath, GetDevicePathSize (NextFullPath)) == 0);
++          if (!GetNext) {
++            GetNext = (BOOLEAN)(CompareMem (NextFullPath, FullPath, GetDevicePathSize (NextFullPath)) == 0);
++          }
++
+           FreePool (NextFullPath);
+           NextFullPath = NULL;
+         }
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index db7eabc9..cfee0031 100644
+index 3db39b96..371a7a8b 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -415,7 +415,8 @@ PlatformRegisterBootManagerEntryNotifyCallback (
+@@ -415,7 +415,9 @@ PlatformRegisterBootManagerEntryNotifyCallback (
  
  /**
    Adjust the boot options the boot manager enumerates. Network boot options exist only while the
 -  "Enable UEFI Network Stack" setup option is on.
 +  "Enable UEFI Network Stack" setup option is on, USB ones only while "Enable Boot Support" is.
 +  This only hides them: a Boot#### or BootNext that names a USB device still boots from it.
++  The search for \\EFI\\BOOT\\BOOTX64.EFI on every device asks here too, so it skips them as well.
  
    @param[in]  BootOptions              The enumerated boot options.
    @param[in]  BootOptionsCount         Number of enumerated boot options.
-@@ -438,7 +439,9 @@ PlatformRefreshAllBootOptions (
+@@ -438,7 +440,9 @@ PlatformRefreshAllBootOptions (
    EFI_BOOT_MANAGER_LOAD_OPTION  *Options;
    EFI_DEVICE_PATH_PROTOCOL      *Node;
    BOOLEAN                       IsNetwork;
@@ -40,7 +124,7 @@ index db7eabc9..cfee0031 100644
    UINTN                         Index;
    UINTN                         Count;
    EFI_STATUS                    Status;
-@@ -449,9 +452,11 @@ PlatformRefreshAllBootOptions (
+@@ -449,9 +453,11 @@ PlatformRefreshAllBootOptions (
    }
  
    NetworkBoot = CfrOptionGetUint32 ("network_stack", FALSE) != 0;
@@ -52,7 +136,7 @@ index db7eabc9..cfee0031 100644
      for (Node = BootOptions[Index].FilePath; (Node != NULL) && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
        if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) &&
            ((DevicePathSubType (Node) == MSG_MAC_ADDR_DP) ||
-@@ -462,12 +467,23 @@ PlatformRefreshAllBootOptions (
+@@ -462,12 +468,23 @@ PlatformRefreshAllBootOptions (
        {
          IsNetwork = TRUE;
        }

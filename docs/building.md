@@ -67,14 +67,14 @@ Each `boards/<board>/` has two outputs.
 
 ## Version
 
-- The commit date, `YYMMDDHHMM` in UTC (or the current UTC time on uncommitted trees, with `-dirty` appended to `<commit>`)
+- The commit date, `YYMMDDHHMM` in UTC. With uncommitted changes, `<commit>` gets `-dirty` appended, but the date stays that of the last commit
 - Shown as `bootleg <version>+g<commit>` (SMBIOS BIOS version); the same number is the ESRT version
 
 ## Board layout
 
 ```
 boards/<board>/
-  default.nix
+  default.nix   # also pins the COREBOOT region, which capsules can't move
   defconfig
   patches/      # optional
   blobs/        # optional

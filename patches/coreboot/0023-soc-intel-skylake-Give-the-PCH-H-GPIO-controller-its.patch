@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 19:00:00 +0200
-Subject: [PATCH 23/26] soc/intel/skylake: Give the PCH-H GPIO controller its
+Subject: [PATCH 23/28] soc/intel/skylake: Give the PCH-H GPIO controller its
  own ACPI ID
 
 The GPIO device always has _HID INT344B, Intel's ID for the PCH-LP

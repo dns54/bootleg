@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 22:00:00 +0200
-Subject: [PATCH 25/26] superio/smsc/sch555x: Share the EC mailbox, report fans
+Subject: [PATCH 25/28] superio/smsc/sch555x: Share the EC mailbox, report fans
 
 The OptiPlex 9020 and the sklkbl desktops carry identical copies of the
 SCH5555 EC mailbox code. Move it into the Super I/O driver as

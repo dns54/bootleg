@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:28:09 +0200
+Subject: [PATCH 44/46] UefiPayloadPkg/SmmStoreFvb: Check the header length before
+ using it
+
+ValidateFvHeader() reads as many bytes as the volume header's
+HeaderLength says, but never checks that field, although its comment
+does. A header with a bad length can make the read of the variable store
+header fail. Since "Keep the variable store on a read error", that means
+no variables on this boot and on every later one, because a store that
+can't be read isn't formatted again.
+
+Treat a header with an impossible length as malformed, as the comment
+says, so the store is formatted.
+
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c b/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
+index fa23b0161a..212be01946 100644
+--- a/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
++++ b/UefiPayloadPkg/SmmStoreFvb/SmmStoreFvbRuntimeDxe.c
+@@ -214,6 +214,9 @@ ValidateFvHeader (
+   if (  (FwVolHeader->Revision  != EFI_FVH_REVISION)
+      || (FwVolHeader->Signature != EFI_FVH_SIGNATURE)
+      || (FwVolHeader->FvLength  != FvLength)
++     || (FwVolHeader->HeaderLength < sizeof (EFI_FIRMWARE_VOLUME_HEADER))
++     || (FwVolHeader->HeaderLength > PcdGet32 (PcdFlashNvStorageVariableSize) - sizeof (VARIABLE_STORE_HEADER))
++     || ((FwVolHeader->HeaderLength & 1) != 0)
+         )
+   {
+     DEBUG ((

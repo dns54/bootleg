@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 6 Jan 2026 01:08:23 +0200
-Subject: [PATCH 08/25] MdeModulePkg: support "immediate" on-disk capsules
+Subject: [PATCH 08/46] MdeModulePkg: support "immediate" on-disk capsules
 
 That is loading and processing on-disk capsules during the same boot
 without relocating the capsules to a dedicated non-volatile storage on
@@ -9,16 +9,16 @@ ESP or loading them as in-RAM capsules and then rebooting.
 
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Link: https://github.com/Dasharo/edk2/commit/b828f7bf3edd733ff3b696b6cbc48bdc94ba4f61
-[Deividas Nastajus: CapsuleLib.h hunks applied by hand (#pragma once); added the CoDGetAll rename from Dasharo's 2b93ded2ef24; dropped CoDPresent(), which nothing calls]
+[Deividas Nastajus: CapsuleLib.h hunks applied by hand (#pragma once); added the CoDGetAll rename from Dasharo's 2b93ded2ef24; dropped CoDPresent(), which nothing calls; CoDGetAll() skips files that aren't valid capsules and reports a failed removal separately from a failed read]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- MdeModulePkg/Include/Library/CapsuleLib.h     | 52 ++++++++++++++
- .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.c  | 32 +++++----
- .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.h  | 12 ----
- .../DxeCapsuleLibFmp/DxeCapsuleProcessLib.c   | 68 ++++++++++++++++++-
+ MdeModulePkg/Include/Library/CapsuleLib.h     | 52 +++++++++++
+ .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.c  | 40 +++++----
+ .../Library/DxeCapsuleLibFmp/CapsuleOnDisk.h  | 12 ---
+ .../DxeCapsuleLibFmp/DxeCapsuleProcessLib.c   | 90 ++++++++++++++++++-
  .../CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf   |  1 +
- .../CapsuleRuntimeDxe/CapsuleService.c        |  9 ++-
- 6 files changed, 146 insertions(+), 28 deletions(-)
+ .../CapsuleRuntimeDxe/CapsuleService.c        |  9 +-
+ 6 files changed, 173 insertions(+), 31 deletions(-)
 
 diff --git a/MdeModulePkg/Include/Library/CapsuleLib.h b/MdeModulePkg/Include/Library/CapsuleLib.h
 index 1ff2227c..c432fd2b 100644
@@ -88,10 +88,10 @@ index 1ff2227c..c432fd2b 100644
 +  IN UINTN       Count
 +  );
 diff --git a/MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c b/MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c
-index 2ce0f9a9..0576b4df 100644
+index 005f41cb..da3a003d 100644
 --- a/MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c
 +++ b/MdeModulePkg/Library/DxeCapsuleLibFmp/CapsuleOnDisk.c
-@@ -1147,7 +1147,8 @@ EXIT:
+@@ -1139,7 +1139,8 @@ EXIT:
  
  **/
  EFI_STATUS
@@ -101,7 +101,15 @@ index 2ce0f9a9..0576b4df 100644
    IN  UINTN       MaxRetry,
    OUT IMAGE_INFO  **CapsulePtr,
    OUT UINTN       *CapsuleNum,
-@@ -1187,7 +1188,7 @@ GetAllCapsuleOnDisk (
+@@ -1148,6 +1149,7 @@ GetAllCapsuleOnDisk (
+   )
+ {
+   EFI_STATUS                       Status;
++  EFI_STATUS                       RemoveStatus;
+   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs;
+   EFI_FILE_HANDLE                  RootDir;
+   EFI_FILE_HANDLE                  FileDir;
+@@ -1179,7 +1181,7 @@ GetAllCapsuleOnDisk (
                        0
                        );
    if (EFI_ERROR (Status)) {
@@ -110,7 +118,22 @@ index 2ce0f9a9..0576b4df 100644
      RootDir->Close (RootDir);
      return Status;
    }
-@@ -1319,6 +1320,10 @@ CoDCheckCapsuleOnDiskFlag (
+@@ -1199,10 +1201,11 @@ GetAllCapsuleOnDisk (
+   DEBUG ((DEBUG_INFO, "GetFileImageInAlphabetFromDir status %x\n", Status));
+ 
+   //
+-  // Always remove file to avoid deadloop in capsule process
++  // Always remove file to avoid deadloop in capsule process. A file that can't be
++  // removed is no reason to drop the capsules that were read.
+   //
+-  Status = RemoveFileFromDir (FileDir, EFI_FILE_SYSTEM | EFI_FILE_ARCHIVE);
+-  DEBUG ((DEBUG_INFO, "RemoveFileFromDir status %x\n", Status));
++  RemoveStatus = RemoveFileFromDir (FileDir, EFI_FILE_SYSTEM | EFI_FILE_ARCHIVE);
++  DEBUG ((DEBUG_INFO, "RemoveFileFromDir status %x\n", RemoveStatus));
+ 
+   FileDir->Close (FileDir);
+ 
+@@ -1311,6 +1314,10 @@ CoDCheckCapsuleOnDiskFlag (
    UINT64      OsIndication;
    UINTN       DataSize;
  
@@ -121,7 +144,7 @@ index 2ce0f9a9..0576b4df 100644
    //
    // Check File Capsule Delivery Supported Flag in OsIndication variable
    //
-@@ -1421,14 +1426,15 @@ CoDClearCapsuleRelocationInfo (
+@@ -1413,14 +1420,15 @@ CoDClearCapsuleRelocationInfo (
  }
  
  /**
@@ -139,7 +162,7 @@ index 2ce0f9a9..0576b4df 100644
    IN IMAGE_INFO  *ImageInfo,
    IN UINTN       Count
    )
-@@ -1509,9 +1515,9 @@ RelocateCapsuleToDisk (
+@@ -1501,9 +1509,9 @@ RelocateCapsuleToDisk (
    //
    // 1. Load all Capsule On Disks in to memory
    //
@@ -151,7 +174,7 @@ index 2ce0f9a9..0576b4df 100644
      return EFI_NOT_FOUND;
    }
  
-@@ -1748,7 +1754,7 @@ EXIT:
+@@ -1740,7 +1748,7 @@ EXIT:
      FreePool (CapsuleDataBuf);
    }
  
@@ -160,7 +183,7 @@ index 2ce0f9a9..0576b4df 100644
  
    if (TempCodFile != NULL) {
      if (EFI_ERROR (Status)) {
-@@ -1806,9 +1812,9 @@ RelocateCapsuleToRam (
+@@ -1798,9 +1806,9 @@ RelocateCapsuleToRam (
    //
    // 1. Load all Capsule On Disks into memory
    //
@@ -172,7 +195,7 @@ index 2ce0f9a9..0576b4df 100644
      return EFI_NOT_FOUND;
    }
  
-@@ -1818,7 +1824,7 @@ RelocateCapsuleToRam (
+@@ -1810,7 +1818,7 @@ RelocateCapsuleToRam (
    CapsuleBuffer = AllocateZeroPool ((CapsuleOnDiskNum + 1) * sizeof (VOID *));
    if (CapsuleBuffer == NULL) {
      DEBUG ((DEBUG_ERROR, "Fail to allocate memory for capsules.\n"));
@@ -181,7 +204,7 @@ index 2ce0f9a9..0576b4df 100644
      return EFI_OUT_OF_RESOURCES;
    }
  
-@@ -1826,7 +1832,7 @@ RelocateCapsuleToRam (
+@@ -1818,7 +1826,7 @@ RelocateCapsuleToRam (
    if (CapsuleSize == NULL) {
      DEBUG ((DEBUG_ERROR, "Fail to allocate memory for capsules.\n"));
      FreePool (CapsuleBuffer);
@@ -190,7 +213,7 @@ index 2ce0f9a9..0576b4df 100644
      return EFI_OUT_OF_RESOURCES;
    }
  
-@@ -1849,7 +1855,7 @@ RelocateCapsuleToRam (
+@@ -1841,7 +1849,7 @@ RelocateCapsuleToRam (
      DEBUG ((DEBUG_ERROR, "Fail to allocate memory for name capsule.\n"));
      FreePool (CapsuleBuffer);
      FreePool (CapsuleSize);
@@ -199,7 +222,7 @@ index 2ce0f9a9..0576b4df 100644
      return EFI_OUT_OF_RESOURCES;
    }
  
-@@ -1879,7 +1885,7 @@ BuildGather:
+@@ -1871,7 +1879,7 @@ BuildGather:
      if (FileNameCapsule != NULL) {
        FreePool (FileNameCapsule);
      }
@@ -229,7 +252,7 @@ index 357f6fa1..2c03efe9 100644
 -  EFI_FILE_INFO    *FileInfo;
 -} IMAGE_INFO;
 diff --git a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
-index 84e90aae..4c4756a4 100644
+index 84e90aae..47db5c63 100644
 --- a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
 +++ b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
 @@ -233,11 +233,17 @@ InitCapsulePtr (
@@ -250,7 +273,7 @@ index 84e90aae..4c4756a4 100644
  
    //
    // Find all capsule images from hob
-@@ -257,6 +263,33 @@ InitCapsulePtr (
+@@ -257,6 +263,55 @@ InitCapsulePtr (
      HobPointer.Raw = GET_NEXT_HOB (HobPointer);
    }
  
@@ -276,6 +299,28 @@ index 84e90aae..4c4756a4 100644
 +      CapsuleOnDiskBuf = NULL;
 +    }
 +
++    //
++    // Drop files that aren't whole capsules. The code below trusts the header.
++    //
++    for (Index = 0, Index2 = 0; Index < CapsuleOnDiskNum; Index++) {
++      if ((CapsuleOnDiskBuf[Index].FileInfo->FileSize >= sizeof (EFI_CAPSULE_HEADER)) &&
++          IsValidCapsuleHeader (CapsuleOnDiskBuf[Index].ImageAddress, CapsuleOnDiskBuf[Index].FileInfo->FileSize))
++      {
++        CopyMem (&CapsuleOnDiskBuf[Index2++], &CapsuleOnDiskBuf[Index], sizeof (*CapsuleOnDiskBuf));
++        continue;
++      }
++
++      DEBUG ((DEBUG_ERROR, "%a(): %s is not a valid capsule\n", __func__, CapsuleOnDiskBuf[Index].FileInfo->FileName));
++      FreePool (CapsuleOnDiskBuf[Index].ImageAddress);
++      FreePool (CapsuleOnDiskBuf[Index].FileInfo);
++    }
++
++    if ((CapsuleOnDiskNum != 0) && (Index2 == 0)) {
++      CoDFreeImages (CapsuleOnDiskBuf, 0);
++      CapsuleOnDiskBuf = NULL;
++    }
++
++    CapsuleOnDiskNum     = Index2;
 +    mCapsuleTotalNumber += CapsuleOnDiskNum;
 +
 +    DEBUG ((DEBUG_INFO, "%a(): loaded %Lu on-disk capsule(s)\n", __func__, (UINT64)CapsuleOnDiskNum));
@@ -284,7 +329,7 @@ index 84e90aae..4c4756a4 100644
    DEBUG ((DEBUG_INFO, "mCapsuleTotalNumber - 0x%x\n", mCapsuleTotalNumber));
  
    if (mCapsuleTotalNumber == 0) {
-@@ -270,12 +303,14 @@ InitCapsulePtr (
+@@ -270,12 +325,14 @@ InitCapsulePtr (
    if (mCapsulePtr == NULL) {
      DEBUG ((DEBUG_ERROR, "Allocate mCapsulePtr fail!\n"));
      mCapsuleTotalNumber = 0;
@@ -299,7 +344,7 @@ index 84e90aae..4c4756a4 100644
      FreePool (mCapsulePtr);
      mCapsulePtr         = NULL;
      mCapsuleTotalNumber = 0;
-@@ -287,6 +322,7 @@ InitCapsulePtr (
+@@ -287,6 +344,7 @@ InitCapsulePtr (
    CapsuleNameCapsulePtr =  (VOID **)AllocateZeroPool (sizeof (VOID *) * CapsuleNameCapsuleTotalNumber);
    if (CapsuleNameCapsulePtr == NULL) {
      DEBUG ((DEBUG_ERROR, "Allocate CapsuleNameCapsulePtr fail!\n"));
@@ -307,7 +352,7 @@ index 84e90aae..4c4756a4 100644
      FreePool (mCapsulePtr);
      FreePool (mCapsuleStatusArray);
      mCapsulePtr         = NULL;
-@@ -311,6 +347,10 @@ InitCapsulePtr (
+@@ -311,6 +369,10 @@ InitCapsulePtr (
      HobPointer.Raw = GET_NEXT_HOB (HobPointer);
    }
  
@@ -318,7 +363,7 @@ index 84e90aae..4c4756a4 100644
    //
    // Find Capsule On Disk Names
    //
-@@ -321,10 +361,14 @@ InitCapsulePtr (
+@@ -321,10 +383,14 @@ InitCapsulePtr (
      }
    }
  
@@ -333,7 +378,7 @@ index 84e90aae..4c4756a4 100644
        FreePool (mCapsulePtr);
        FreePool (mCapsuleStatusArray);
        FreePool (CapsuleNameCapsulePtr);
-@@ -346,6 +390,15 @@ InitCapsulePtr (
+@@ -346,6 +412,15 @@ InitCapsulePtr (
      mCapsuleNamePtr = NULL;
    }
  
@@ -349,7 +394,7 @@ index 84e90aae..4c4756a4 100644
    FreePool (CapsuleNameCapsulePtr);
  }
  
-@@ -517,9 +570,15 @@ ProcessTheseCapsules (
+@@ -517,9 +592,15 @@ ProcessTheseCapsules (
    BOOLEAN                   ResetRequired;
    CHAR16                    *CapsuleName;
  
@@ -359,14 +404,14 @@ index 84e90aae..4c4756a4 100644
  
 -  if (FirstRound) {
 +  //
-+  // Working around on-disk capsules not being discovered on the first round
-+  // because storage devices are uninitialized then.
++  // Look for on-disk capsules again if the first round found none: unless the
++  // platform connected the storage devices, they are uninitialized then.
 +  //
 +  if (FirstRound || (PcdGetBool (PcdCapsuleOnDiskSupport) && mCapsuleTotalNumber == 0)) {
      InitCapsulePtr ();
    }
  
-@@ -696,7 +755,12 @@ ProcessCapsules (
+@@ -696,7 +777,12 @@ ProcessCapsules (
      // Reboot System if and only if all capsule processed.
      // If not, defer reset to 2nd process.
      //

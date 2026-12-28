@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 05:46:51 +0200
-Subject: [PATCH 10/25] UefiPayloadPkg: Connect the disks before processing
+Subject: [PATCH 10/46] UefiPayloadPkg: Connect the disks before processing
  capsules on disk
 
 DxeCapsuleLibFmp finds capsules on disk through the active boot option,
@@ -16,27 +16,43 @@ on disk. This is what EDK2's PcdCapsuleOnDiskConnectBootDevice is for,
 which MrChromebox's tree doesn't have. Third-party images stay deferred
 until EndOfDxe, so only firmware drivers run.
 
+Drop the second pass, which could only fail, and always clear the
+capsule-on-disk flag and reset after the first. If no capsule was found,
+the flag stayed set and the firmware rebooted without end, and an update
+boot, in which SMM allows flash writes, must not go on to the OS.
+
 Drop this, and coreboot's "payloads/external/edk2: Don't set
 PcdCapsuleOnDiskConnectBootDevice", once this tree defines the PCD.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- .../PlatformBootManagerLib/PlatformBootManager.c      | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ .../PlatformBootManager.c                     | 62 +++++++++----------
+ 1 file changed, 28 insertions(+), 34 deletions(-)
 
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index cdfd97bd3a..7a9d7f0794 100644
+index 998d24320d..c3da9831b2 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -477,6 +477,17 @@ PlatformBootManagerBeforeConsole (
+@@ -467,7 +467,9 @@ PlatformBootManagerBeforeConsole (
+   EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)BootOption.OptionNumber, 0, &Down, NULL);
+ 
+   //
+-  // Process update capsules that don't contain embedded drivers.
++  // Process update capsules. The boot mode says that the bootloader has passed at
++  // least one, or that the OS has asked for capsules on disk, of which there may
++  // be none.
+   //
+   ConsoleInitialized = FALSE;
+   if (GetBootModeHob () == BOOT_ON_FLASH_UPDATE) {
+@@ -477,10 +479,35 @@ PlatformBootManagerBeforeConsole (
  
      BootSplashApply ();
  
 +    //
 +    // Capsules on disk are read from the ESP of the active boot option, which
 +    // is usually a short-form HD() path that only resolves once the disks are
-+    // connected. This first pass is the one that can still update the
-+    // firmware: FmpDxe locks it at EndOfDxe. Third-party images (option ROMs)
++    // connected. The firmware can only be updated here: FmpDxe locks it at
++    // EndOfDxe. Third-party images (option ROMs)
 +    // stay deferred until EndOfDxe, so only built-in drivers run here.
 +    //
 +    if (CoDCheckCapsuleOnDiskFlag ()) {
@@ -46,3 +62,61 @@ index cdfd97bd3a..7a9d7f0794 100644
      Status = ProcessCapsules ();
      if (EFI_ERROR (Status)) {
        DEBUG ((DEBUG_ERROR, "%a(): ProcessCapsule() failed with: %r\n", __func__, Status));
+     }
++
++    //
++    // An on-disk capsule request that found no capsule (no ESP, no files) is
++    // still set. Clear it, or every boot comes back here and resets.
++    //
++    CoDClearCapsuleOnDiskFlag ();
++
++    //
++    // SMM lets this boot write the whole flash, so always end it here, before
++    // any third-party image runs: also when there was no capsule or it was
++    // rejected. A second pass after EndOfDxe couldn't update the firmware.
++    //
++    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
++    CpuDeadLoop ();
+   }
+ 
+   //
+@@ -541,39 +568,6 @@ PlatformBootManagerAfterConsole (
+     EfiBootManagerRefreshAllBootOption ();
+   }
+ 
+-  //
+-  // Active BOOT_ON_FLASH_UPDATE mode means that a bootloader has passed at least
+-  // one capsule, for which EDK created EFI_HOB_TYPE_UEFI_CAPSULE HOB(s), or that
+-  // the OS has asked for capsules on disk, of which there may be none.
+-  //
+-  // Process update capsules that weren't processed on the first call to
+-  // ProcessCapsules() in PlatformBootManagerBeforeConsole().
+-  //
+-  if (GetBootModeHob () == BOOT_ON_FLASH_UPDATE) {
+-    // TODO: when enabling capsule support for laptops, add a battery check here
+-    Status = ProcessCapsules ();
+-    if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "%a(): ProcessCapsule() failed with: %r\n", __func__, Status));
+-    }
+-
+-    //
+-    // An on-disk capsule request that found no capsule (no ESP, no files) is
+-    // still set. Clear it, or every boot comes back here and resets.
+-    //
+-    CoDClearCapsuleOnDiskFlag ();
+-
+-    //
+-    // Reset the system to disable SMI handler in order to exclude the
+-    // possibility of it being used outside of the firmware.
+-    //
+-    // In practice, this will rarely execute because even the first
+-    // ProcessCapsules() invocation might do a reset if all capsules were
+-    // processed and at least one of them needed a reset.  This is just to catch
+-    // a case when this doesn't happen which is possible on error.
+-    //
+-    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+-  }
+-
+   //
+   // Process TPM PPI request
+   //

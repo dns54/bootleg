@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Fri, 13 Nov 2026 12:45:40 +0200
-Subject: [PATCH 17/25] UefiPayloadPkg: Open the boot menu when nothing can be
+Subject: [PATCH 17/46] UefiPayloadPkg: Open the boot menu when nothing can be
  booted
 
 When no boot option could be launched, BDS calls

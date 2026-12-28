@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 05:28:19 +0200
-Subject: [PATCH 23/25] CryptoPkg/BaseCryptLib: Check the Authenticode content
+Subject: [PATCH 23/46] CryptoPkg/BaseCryptLib: Check the Authenticode content
  size
 
 AuthenticodeVerify() takes the size of SpcIndirectDataContent from the

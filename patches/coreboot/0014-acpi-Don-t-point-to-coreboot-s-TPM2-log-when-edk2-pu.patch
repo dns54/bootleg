@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 01:55:49 +0200
-Subject: [PATCH 14/26] acpi: Don't point to coreboot's TPM2 log when edk2
+Subject: [PATCH 14/28] acpi: Don't point to coreboot's TPM2 log when edk2
  publishes one
 
 edk2 imports coreboot's TPM 2.0 event log from CBMEM and publishes a

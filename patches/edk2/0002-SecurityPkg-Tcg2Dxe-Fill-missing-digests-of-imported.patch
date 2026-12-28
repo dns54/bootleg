@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 4 Jun 2024 20:10:18 +0300
-Subject: [PATCH 02/25] SecurityPkg/Tcg2Dxe: Fill missing digests of imported
+Subject: [PATCH 02/46] SecurityPkg/Tcg2Dxe: Fill missing digests of imported
  events
 
 DasharoPayloadPkg,SecurityPkg: import coreboot's TPM log

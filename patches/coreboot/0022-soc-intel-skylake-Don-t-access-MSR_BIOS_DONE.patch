@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 18:00:00 +0200
-Subject: [PATCH 22/26] soc/intel/skylake: Don't access MSR_BIOS_DONE
+Subject: [PATCH 22/28] soc/intel/skylake: Don't access MSR_BIOS_DONE
 
 With MAINBOARD_SUPPORTS_COFFEELAKE_CPU, cpu_soc_is_in_untrusted_mode()
 reads MSR_BIOS_DONE (0x151). A Coffee Lake CPU on a 100/200-series

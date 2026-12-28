@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Tue, 2 Dec 2025 01:25:40 +0200
-Subject: [PATCH 06/26] security/tpm: prepare API for multiple active banks
+Subject: [PATCH 06/28] security/tpm: prepare API for multiple active banks
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -14,23 +14,25 @@ Upstream-Status: Pending
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/025839f116c107b1b4c56fc63b85aea62bafa163
-[Deividas Nastajus: tspi_measure_cache_to_pcr() in crtm.c adapted by hand; tpm2_log_startup_locality() left out, nothing calls it; check digest length before incrementing num_entries in log.c and guard NULL/zero-length digests in tspi.c, log.c, log-tpm1.c, and tlcl1_extend(); keep upstream's memcpy_checked() in log-tpm1.c, with the length taken from the hash type]
+[Deividas Nastajus: tspi_measure_cache_to_pcr() in crtm.c adapted by hand; tpm2_log_startup_locality() left out, nothing calls it; check digest length before incrementing num_entries in log.c and guard NULL/zero-length digests in tspi.c, log.c, log-tpm1.c, and tlcl1_extend(); keep upstream's memcpy_checked() in log-tpm1.c, with the length taken from the hash type; convert the callers in vendorcode/eltan and soc/intel/apollolake]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tspi.h            | 32 +++++++++---------------
- src/security/tpm/tspi/crtm.c       | 18 ++++++++------
- src/security/tpm/tspi/log-tpm1.c   | 33 ++++++++++++++++---------
- src/security/tpm/tspi/log-tpm2.c   | 25 +++++++++----------
- src/security/tpm/tspi/log.c        | 39 +++++++++++++++++++-----------
- src/security/tpm/tspi/logs.h       | 23 ++++++------------
- src/security/tpm/tspi/tspi.c       | 18 +++++++++-----
- src/security/tpm/tss.h             | 13 +++++++---
- src/security/tpm/tss/tcg-1.2/tss.c | 10 ++++----
- src/security/tpm/tss/tcg-2.0/tss.c | 13 +++-------
- src/security/tpm/tss1.h            |  6 ++---
- src/security/tpm/tss2.h            |  6 ++---
- src/security/vboot/tpm_common.c    | 14 ++++++-----
- 13 files changed, 134 insertions(+), 116 deletions(-)
+ src/security/tpm/tspi.h                     | 32 +++++++----------
+ src/security/tpm/tspi/crtm.c                | 18 ++++++----
+ src/security/tpm/tspi/log-tpm1.c            | 33 +++++++++++------
+ src/security/tpm/tspi/log-tpm2.c            | 25 ++++++-------
+ src/security/tpm/tspi/log.c                 | 39 +++++++++++++--------
+ src/security/tpm/tspi/logs.h                | 23 +++++-------
+ src/security/tpm/tspi/tspi.c                | 18 ++++++----
+ src/security/tpm/tss.h                      | 13 +++++--
+ src/security/tpm/tss/tcg-1.2/tss.c          | 10 +++---
+ src/security/tpm/tss/tcg-2.0/tss.c          | 13 +++----
+ src/security/tpm/tss1.h                     |  6 ++--
+ src/security/tpm/tss2.h                     |  6 ++--
+ src/security/vboot/tpm_common.c             | 14 ++++----
+ src/soc/intel/apollolake/measured_boot.c    | 19 ++++++----
+ src/vendorcode/eltan/security/mboot/mboot.c |  8 +++--
+ 15 files changed, 153 insertions(+), 124 deletions(-)
 
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
 index f56f6bbb7c3..52716f7228a 100644
@@ -685,3 +687,73 @@ index dedf8dfebcc..1f7bd3c1729 100644
  	default:
  		return TPM_CB_FAIL;
  	}
+diff --git a/src/soc/intel/apollolake/measured_boot.c b/src/soc/intel/apollolake/measured_boot.c
+index ec0334931c4..4ae0dbfb23e 100644
+--- a/src/soc/intel/apollolake/measured_boot.c
++++ b/src/soc/intel/apollolake/measured_boot.c
+@@ -11,6 +11,16 @@
+ 
+ extern const uint64_t fit_ptr;
+ 
++static void extend_pcr0(const uint8_t *sha256, const char *name)
++{
++	const struct tpm_digest digests[] = {
++		{ .hash = sha256, .hash_type = VB2_HASH_SHA256 },
++		{ .hash_type = VB2_HASH_INVALID },
++	};
++
++	tpm_extend_pcr(0, digests, name);
++}
++
+ static void *find_fit_entry_data(uint8_t type, uint8_t sub_type)
+ {
+ 	struct firmware_interface_table_entry	*fit_entry;
+@@ -65,8 +75,7 @@ bool fetch_pre_rbp_data(struct boot_policy_manifest *bpm_info)
+ 			printk(BIOS_DEBUG, "TXE Hash:\n");
+ 			hexdump((void *)bpm_info->txe_hash, SHA256_DIGEST_SIZE);
+ 
+-			tpm_extend_pcr(0, VB2_HASH_SHA256, bpm_info->txe_hash,
+-				SHA256_DIGEST_SIZE, "TXE");
++			extend_pcr0(bpm_info->txe_hash, "TXE");
+ 		}
+ 
+ 		/* IBBL */
+@@ -78,8 +87,7 @@ bool fetch_pre_rbp_data(struct boot_policy_manifest *bpm_info)
+ 			printk(BIOS_DEBUG, "IBBL Hash:\n");
+ 			hexdump((void *)bpm_info->ibbl_hash, SHA256_DIGEST_SIZE);
+ 
+-			tpm_extend_pcr(0, VB2_HASH_SHA256, bpm_info->ibbl_hash,
+-			SHA256_DIGEST_SIZE, "IBBL");
++			extend_pcr0(bpm_info->ibbl_hash, "IBBL");
+ 
+ 		}
+ 		/* Return if IBB exists */
+@@ -107,8 +115,7 @@ void fetch_post_rbp_data(struct boot_policy_manifest *bpm_info)
+ 			printk(BIOS_DEBUG, "IBB Hash:\n");
+ 			hexdump((void *)bpm_info->ibb_hash, SHA256_DIGEST_SIZE);
+ 
+-			tpm_extend_pcr(0, VB2_HASH_SHA256, bpm_info->ibb_hash,
+-				SHA256_DIGEST_SIZE, "IBBM");
++			extend_pcr0(bpm_info->ibb_hash, "IBBM");
+ 		}
+ 	}
+ }
+diff --git a/src/vendorcode/eltan/security/mboot/mboot.c b/src/vendorcode/eltan/security/mboot/mboot.c
+index e6eb8ee76dc..d902e317578 100644
+--- a/src/vendorcode/eltan/security/mboot/mboot.c
++++ b/src/vendorcode/eltan/security/mboot/mboot.c
+@@ -100,8 +100,12 @@ tpm_result_t mboot_hash_extend_log(uint64_t flags, uint8_t *hashData, uint32_t h
+ 	printk(BIOS_DEBUG, "%s: SHA256 Hash Digest:\n", __func__);
+ 	mboot_print_buffer(digest->digest.sha256, VB2_SHA256_DIGEST_SIZE);
+ 
+-	return (tlcl_extend(newEventHdr->pcrIndex, (uint8_t *)&(newEventHdr->digest),
+-			    VB2_HASH_SHA256));
++	const struct tpm_digest digests[] = {
++		{ .hash = digest->digest.sha256, .hash_type = VB2_HASH_SHA256 },
++		{ .hash_type = VB2_HASH_INVALID },
++	};
++
++	return tlcl_extend(newEventHdr->pcrIndex, digests);
+ }
+ 
+ /*

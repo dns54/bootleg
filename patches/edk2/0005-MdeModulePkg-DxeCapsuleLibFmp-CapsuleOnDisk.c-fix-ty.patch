@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Date: Mon, 5 Jan 2026 20:50:32 +0200
-Subject: [PATCH 05/25] MdeModulePkg/DxeCapsuleLibFmp/CapsuleOnDisk.c: fix
+Subject: [PATCH 05/46] MdeModulePkg/DxeCapsuleLibFmp/CapsuleOnDisk.c: fix
  typos/wording/formats
 
 The typos got in the way of grepping for output lines and reporting

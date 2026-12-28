@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dhanraj E <dhanraj@labs.digiscrypt.com>
+Date: Tue, 8 Dec 2026 19:13:44 +0530
+Subject: [PATCH 42/46] NetworkPkg/Mtftp6Dxe: Require a full opcode in
+ Mtftp6ParseStart
+
+Mtftp6ParseStart only rejects PacketLen == 0, so a 1-byte packet
+reaches NTOHS (Packet->OpCode) and reads one byte past the end of the
+buffer. Only callers of EFI_MTFTP6_PROTOCOL.ParseOptions can get there,
+since the Rrq and Wrq receive paths already check TotalSize against
+MTFTP6_OPCODE_LEN.
+
+Reject PacketLen < MTFTP6_OPCODE_LEN, matching the check Mtftp4Dxe
+already makes in EfiMtftp4ParseOptions, and update the
+EFI_INVALID_PARAMETER description on ParseOptions() to match.
+
+Signed-off-by: Dhanraj E <dhanraj@labs.digiscrypt.com>
+Link: https://github.com/tianocore/edk2/commit/fa2f8e2e132475bd9c4bc1b7345e145a558db2b1
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ NetworkPkg/Mtftp6Dxe/Mtftp6Impl.c   | 3 ++-
+ NetworkPkg/Mtftp6Dxe/Mtftp6Impl.h   | 3 ++-
+ NetworkPkg/Mtftp6Dxe/Mtftp6Option.c | 2 +-
+ 3 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.c
+index 387ae3d8af..b68f3dea84 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.c
+@@ -408,7 +408,8 @@ EfiMtftp6GetInfo (
+   @retval  EFI_SUCCESS           The OACK packet was valid and the OptionCount and
+                                  OptionList parameters have been updated.
+   @retval  EFI_INVALID_PARAMETER One or more of the following conditions is TRUE:
+-                                 - PacketLen is 0.
++                                 - PacketLen is less than the length of the
++                                   MTFTPv6 opcode.
+                                  - Packet is NULL or Packet is not a valid MTFTPv6 packet.
+                                  - OptionCount is NULL.
+   @retval  EFI_NOT_FOUND         No options were found in the OACK packet.
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.h b/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.h
+index a097687d1b..a96e53c9b2 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.h
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Impl.h
+@@ -289,7 +289,8 @@ EfiMtftp6GetInfo (
+   @retval  EFI_SUCCESS           The OACK packet was valid and the OptionCount, and
+                                  OptionList parameters have been updated.
+   @retval  EFI_INVALID_PARAMETER One or more of the following conditions is TRUE:
+-                                 - PacketLen is 0.
++                                 - PacketLen is less than the length of the
++                                   MTFTPv6 opcode.
+                                  - Packet is NULL or Packet is not a valid MTFTPv6 packet.
+                                  - OptionCount is NULL.
+   @retval  EFI_NOT_FOUND         No options were found in the OACK packet.
+diff --git a/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c b/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c
+index b92367d51d..16edcd7101 100644
+--- a/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c
++++ b/NetworkPkg/Mtftp6Dxe/Mtftp6Option.c
+@@ -345,7 +345,7 @@ Mtftp6ParseStart (
+ {
+   EFI_STATUS  Status;
+ 
+-  if ((PacketLen == 0) || (Packet == NULL) || (OptionCount == NULL)) {
++  if ((PacketLen < MTFTP6_OPCODE_LEN) || (Packet == NULL) || (OptionCount == NULL)) {
+     return EFI_INVALID_PARAMETER;
+   }
+ 

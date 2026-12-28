@@ -3,28 +3,7 @@ From: Mate Kukri <kukri.mate@gmail.com>
 Date: Sun, 14 Jul 2024 14:24:12 +0100
 Subject: [PATCH 04/12] mb/dell/optiplex_3050: Enable the TPM
 
-[WIP] OptiPlex 3050 Micro port
-
-- Boots Linux
-- SMSC SCH5553 SIO/EC
-  + Early EC init + HWM init implemented
-  + Console on serial port tested
-  + TODO: late HWM init for fan control (fan runs at low speed now)
-- Realtek Gigabit LAN works
-- WiFi slot works
-- NVMe SSD slot works
-- Extra: LPSS UART0
-  + Stock FW sets undocumented power gating bit, RTC battery needs to
-    be pulled for it to work.
-  + Signals exposed on test points on the back of the board.
-    FIXME: add documentation about this
-- Needs 'deguard' to bypass BootGuard
-  + See https://review.coreboot.org/plugins/gitiles/deguard
-- TODO: HDA verbs
-- TODO: USB ports
-- TODO: Add VBT
-- Currently limited to the Micro form factor, but others are very
-  similar
+Select the TPM 2.0 on LPC and add its devicetree node.
 
 Change-Id: I8d443e39ee684a4eaa19c835a945cfe569c051e2
 Signed-off-by: Mate Kukri <kukri.mate@gmail.com>

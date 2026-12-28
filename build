@@ -3,7 +3,7 @@
 set -eu
 
 NIX_VERSION=2.36.1
-NIX_IMAGE="nixos/nix:$NIX_VERSION"
+NIX_IMAGE="docker.io/nixos/nix:$NIX_VERSION"
 NIX_VOLUME="bootleg-nix-$NIX_VERSION"
 CONTAINER_NIX_CONFIG='experimental-features = nix-command flakes
 accept-flake-config = true
@@ -61,7 +61,7 @@ run_container() {
   shift 2
 
   rt=$(container_runtime)
-  set -- --rm --init \
+  set -- --rm --init -e TINI_KILL_PROCESS_GROUP=1 \
     --platform linux/amd64 \
     --security-opt label=disable \
     -v "$NIX_VOLUME:/nix" \

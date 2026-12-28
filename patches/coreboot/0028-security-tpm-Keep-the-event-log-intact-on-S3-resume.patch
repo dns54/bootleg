@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:27:15 +0200
+Subject: [PATCH 28/28] security/tpm: Keep the event log intact on S3 resume
+
+On S3 resume the TPM restores its PCRs, and the event log that matches
+them is still in CBMEM. But bootblock and romstage measure what they load
+again, and recover_tpm_log() appends those events to the old log, though
+they are never extended: tpm_setup() skips tspi_measure_cache_to_pcr() on
+resume. Every sleep adds a set of events, so the log no longer replays to
+the PCRs.
+
+On S3 resume, don't copy the pre-RAM log into CBMEM, and log a
+measurement only when it is extended too.
+
+Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
+---
+ src/security/tpm/tspi/crtm.c | 22 +++++++++++++++++++++-
+ src/security/tpm/tspi/crtm.h |  3 +++
+ src/security/tpm/tspi/tspi.c |  3 ++-
+ 3 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/src/security/tpm/tspi/crtm.c b/src/security/tpm/tspi/crtm.c
+index 38e00daa38e..c886c3aa9c9 100644
+--- a/src/security/tpm/tspi/crtm.c
++++ b/src/security/tpm/tspi/crtm.c
+@@ -4,6 +4,7 @@
+ #include <fmap.h>
+ #include <bootstate.h>
+ #include <cbfs.h>
++#include <romstage_handoff.h>
+ #include <symbols.h>
+ #include "crtm.h"
+ #include <stdio.h>
+@@ -27,6 +28,18 @@ void tspi_log_init_once(void)
+ 	tpm_log_initialized = 1;
+ }
+ 
++/* Set when the stage that creates CBMEM recovers it instead */
++static bool cbmem_recovered;
++
++bool tspi_log_resumed(void)
++{
++	/* The handoff isn't there yet, and asking for it too early caches a "no" */
++	if (ENV_CREATES_CBMEM)
++		return cbmem_recovered;
++
++	return ENV_HAS_CBMEM && romstage_handoff_is_resume();
++}
++
+ /*
+  * Initializes the Core Root of Trust for Measurements
+  * in coreboot. The initial code in a chain of trust must measure
+@@ -243,7 +256,14 @@ tpm_result_t tspi_measure_cache_to_pcr(void)
+ static void recover_tpm_log(int is_recovery)
+ {
+ 	const void *preram_log = _tpm_log;
+-	void *ram_log = tpm_log_cbmem_init();
++	void *ram_log;
++
++	/* The TPM restores its PCRs, so the log that matches them is the one in CBMEM */
++	cbmem_recovered = is_recovery;
++	if (is_recovery)
++		return;
++
++	ram_log = tpm_log_cbmem_init();
+ 
+ 	if (tpm_log_get_size(preram_log) > tpm_preram_log_capacity()) {
+ 		printk(BIOS_WARNING, "TPM LOG: pre-RAM log is too full, possible corruption\n");
+diff --git a/src/security/tpm/tspi/crtm.h b/src/security/tpm/tspi/crtm.h
+index 4048d91929f..5998cec81dc 100644
+--- a/src/security/tpm/tspi/crtm.h
++++ b/src/security/tpm/tspi/crtm.h
+@@ -20,6 +20,9 @@ bool tspi_tpm_started(void);
+ /* Start the pre-RAM TPM log on its first use in the bootblock. */
+ void tspi_log_init_once(void);
+ 
++/* Whether this is an S3 resume with the log of the last boot still in CBMEM. */
++bool tspi_log_resumed(void);
++
+ /**
+  * Extend a measurement hash of a CBFS file into the appropriate PCR.  hash_hint can be passed
+  * in to avoid recomputing the digest if it's already known.
+diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
+index af4565405ad..e99c81d6ea4 100644
+--- a/src/security/tpm/tspi/tspi.c
++++ b/src/security/tpm/tspi/tspi.c
+@@ -253,7 +253,8 @@ tpm_result_t tpm_extend_pcr(int pcr, const struct tpm_digest *digests, const cha
+ 		}
+ 	}
+ 
+-	if (CONFIG(TPM_MEASURED_BOOT)) {
++	/* On S3 resume, only log what is extended: the rest is in the log already */
++	if (CONFIG(TPM_MEASURED_BOOT) && (tspi_tpm_is_setup() || !tspi_log_resumed())) {
+ 		tspi_log_init_once();
+ 		tpm_log_add_table_entry(name, pcr, digests);
+ 	}
