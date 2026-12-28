@@ -13,7 +13,7 @@
 
 Each push to `main` publishes a release: the signed capsule, its fwupd cabinet, and the
 metadata (`firmware.xml.zst` plus `.jcat`). fwupd trusts both once it has bootleg's root and
-intermediate certificates (old and new, see [Key change](#key-change)):
+intermediate certificates:
 
 ```sh
 for d in /etc/pki/fwupd /etc/pki/fwupd-metadata; do
@@ -28,6 +28,27 @@ EOF
 fwupdmgr refresh
 fwupdmgr update
 ```
+
+After this setup, only the last two commands are needed for each update.
+
+### Proxmox VE
+
+Run the commands above as root, without `sudo`. fwupd finds the ESP through `udisks2`, which
+Proxmox leaves out because of problems on hypervisors, so it warns `UEFI ESP partition not detected`.
+Tell it where the ESP is mounted instead, before `fwupdmgr refresh`:
+
+```sh
+mkdir -p /etc/systemd/system/fwupd.service.d
+cat > /etc/systemd/system/fwupd.service.d/esp.conf <<'EOF'
+[Service]
+Environment=FWUPD_UEFI_ESP_PATH=/boot/efi
+ReadWritePaths=/boot/efi
+EOF
+systemctl daemon-reload
+systemctl restart fwupd
+```
+
+The update restarts the host, which stops its VMs and containers.
 
 ## Manual
 
@@ -48,8 +69,8 @@ sudo reboot
 
 CI signs with `.github/release.sh`, which runs EDK2's `GenerateCapsule.py` and builds the
 cabinet and metadata. To sign by hand with your own keys, first replace and commit
-`keys/capsule-root.pem` and `keys/capsule-intermediate.pem` (`release.sh` verifies signatures
-against both) and `keys/capsule-root-2.pem` (the build embeds it into the ROM), then run:
+`keys/capsule-root.pem` and `keys/capsule-intermediate.pem` (the build embeds `capsule-root.pem`
+into the ROM and verifies signatures against both), then run:
 
 ```sh
 nix build .#<board>-capsule
@@ -60,8 +81,8 @@ CAPSULE_SIGNER="$(cat signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
   -c .github/release.sh <board>
 ```
 
-- Chain: root (built into the ROM) → intermediate → signer, which signs both the capsule and the
-  fwupd files
+- Chain: root (`keys/capsule-root.pem`, built into the ROM) → intermediate
+  (`keys/capsule-intermediate.pem`) → signer, which signs both the capsule and the fwupd files
 - `signer.pem` holds the signer key and certificate. CI has it as the `CAPSULE_SIGNER`
   secret of the `release` environment, which only `main` can use:
   `gh secret set CAPSULE_SIGNER --env release < signer.pem`
@@ -71,16 +92,6 @@ CAPSULE_SIGNER="$(cat signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
   with a version high enough to block later updates. To recover, make a new root and chain, and
   release firmware that trusts the new root, signed with the old chain. A machine stays exposed
   until it runs that release
-
-### Key change
-
-The private keys of the first root and intermediate are lost, so a new chain
-(`keys/capsule-root-2.pem`, `keys/capsule-intermediate-2.pem`) replaces them:
-
-- The first release after `2612281529` is signed with the old keys and trusts only the new root
-- Every later release is signed with the new keys. CI refuses to publish until it has them
-- A machine that skipped the first one rejects the later ones. Install its `.cap` by hand first
-  (see [Manual](#manual))
 
 ## Risks and limits
 

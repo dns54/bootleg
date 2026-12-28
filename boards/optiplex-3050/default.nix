@@ -38,7 +38,7 @@ let
     pname = "bootleg-optiplex-3050-capsule";
     inherit descriptor platform;
     fspPackage = "KabylakeFspBinPkg";
-    capsuleCert = ../../keys/capsule-root-2.pem;
+    capsuleCert = ../../keys/capsule-root.pem;
   };
 
   me = mkIntelMe {
