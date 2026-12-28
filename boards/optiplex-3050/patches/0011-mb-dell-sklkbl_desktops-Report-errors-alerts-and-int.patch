@@ -69,22 +69,22 @@ Dasharo's boards.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/mainboard/dell/sklkbl_desktops/Makefile.mk                         |    1 +
- src/mainboard/dell/sklkbl_desktops/cfr.c                               |   78 +++++++++++++++++++++++++++++++++++++++-
- src/mainboard/dell/sklkbl_desktops/diag.c                              |  136 ++++++++++++++++++++++++++++++++++++++++
- src/mainboard/dell/sklkbl_desktops/diag.h                              |   30 ++++++++++++++++++++++++++++++
- src/mainboard/dell/sklkbl_desktops/intrusion.h                         |   12 ++++++++++++
- src/mainboard/dell/sklkbl_desktops/ramstage.c                          |   95 +++++++++++++++++++++++++++++++++++++++-
- src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c |    1 +
- src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c   |    5 ++++-
- src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c   |    6 ++++++
+ .../dell/sklkbl_desktops/Makefile.mk          |   1 +
+ src/mainboard/dell/sklkbl_desktops/cfr.c      |  78 +++++++++-
+ src/mainboard/dell/sklkbl_desktops/diag.c     | 136 ++++++++++++++++++
+ src/mainboard/dell/sklkbl_desktops/diag.h     |  30 ++++
+ .../dell/sklkbl_desktops/intrusion.h          |  12 ++
+ src/mainboard/dell/sklkbl_desktops/ramstage.c |  95 +++++++++++-
+ .../variants/optiplex_3050/early_gpio.c       |   1 +
+ .../variants/optiplex_3050/hda_verb.c         |   5 +-
+ .../variants/optiplex_3050/romstage.c         |   6 +
  9 files changed, 361 insertions(+), 3 deletions(-)
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.c
  create mode 100644 src/mainboard/dell/sklkbl_desktops/diag.h
  create mode 100644 src/mainboard/dell/sklkbl_desktops/intrusion.h
 
 diff --git a/src/mainboard/dell/sklkbl_desktops/Makefile.mk b/src/mainboard/dell/sklkbl_desktops/Makefile.mk
-index 33422742..ddf7f8f9 100644
+index 3342274289e..ddf7f8f950c 100644
 --- a/src/mainboard/dell/sklkbl_desktops/Makefile.mk
 +++ b/src/mainboard/dell/sklkbl_desktops/Makefile.mk
 @@ -1,6 +1,7 @@
@@ -96,7 +96,7 @@ index 33422742..ddf7f8f9 100644
  
  romstage-y += variants/$(VARIANT_DIR)/romstage.c
 diff --git a/src/mainboard/dell/sklkbl_desktops/cfr.c b/src/mainboard/dell/sklkbl_desktops/cfr.c
-index c264ad78..89fd74d6 100644
+index c264ad781ca..89fd74d653b 100644
 --- a/src/mainboard/dell/sklkbl_desktops/cfr.c
 +++ b/src/mainboard/dell/sklkbl_desktops/cfr.c
 @@ -3,7 +3,10 @@
@@ -211,7 +211,7 @@ index c264ad78..89fd74d6 100644
  
 diff --git a/src/mainboard/dell/sklkbl_desktops/diag.c b/src/mainboard/dell/sklkbl_desktops/diag.c
 new file mode 100644
-index 00000000..8ba47bb6
+index 00000000000..5bb0ae3d16a
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/diag.c
 @@ -0,0 +1,136 @@
@@ -353,7 +353,7 @@ index 00000000..8ba47bb6
 +}
 diff --git a/src/mainboard/dell/sklkbl_desktops/diag.h b/src/mainboard/dell/sklkbl_desktops/diag.h
 new file mode 100644
-index 00000000..c471d7c4
+index 00000000000..c471d7c4f7c
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/diag.h
 @@ -0,0 +1,30 @@
@@ -389,7 +389,7 @@ index 00000000..c471d7c4
 +#endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/intrusion.h b/src/mainboard/dell/sklkbl_desktops/intrusion.h
 new file mode 100644
-index 00000000..1c6da0a1
+index 00000000000..1c6da0a1273
 --- /dev/null
 +++ b/src/mainboard/dell/sklkbl_desktops/intrusion.h
 @@ -0,0 +1,12 @@
@@ -406,7 +406,7 @@ index 00000000..1c6da0a1
 +
 +#endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index 3f400f82..b3dc46c0 100644
+index 26d93c8f97a..6389665d9a4 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
 @@ -1,5 +1,6 @@
@@ -429,8 +429,7 @@ index 3f400f82..b3dc46c0 100644
  #include <soc/pci_devs.h>
  #include <soc/pm.h>
  #include <soc/pmc.h>
-@@ -19,7 +24,9 @@
- #include <soc/soc_chip.h>
+@@ -20,6 +25,8 @@
  #include <static.h>
  #include "../../../include/variant/gpio.h"
  #include <superio/smsc/sch555x/sch555x.h>
@@ -534,7 +533,7 @@ index 3f400f82..b3dc46c0 100644
 +	return alerts;
  }
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c
-index 9bc7013f..92d6f2a5 100644
+index 9bc7013f18b..92d6f2a54c9 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/early_gpio.c
 @@ -12,6 +12,7 @@
@@ -546,7 +545,7 @@ index 9bc7013f..92d6f2a5 100644
  
  // #endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c
-index 621e4f7a..1624e7b2 100644
+index 621e4f7a52e..1624e7b2fc3 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/hda_verb.c
 @@ -6,7 +6,10 @@ const u32 cim_verb_data[] = {
@@ -562,7 +561,7 @@ index 621e4f7a..1624e7b2 100644
  	/* Pin Widget Verb Table */
  
 diff --git a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c
-index 501b2542..5fe3f9d7 100644
+index 501b2542324..5fe3f9d733d 100644
 --- a/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/variants/optiplex_3050/romstage.c
 @@ -1,12 +1,18 @@
