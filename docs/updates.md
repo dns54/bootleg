@@ -62,7 +62,9 @@ CAPSULE_SIGNER="$(cat signer.pem)" GITHUB_REPOSITORY=<owner>/<repo> \
 
 - Chain: root (`keys/capsule-root.pem`, built into the ROM) → intermediate
   (`keys/capsule-intermediate.pem`) → signer, which signs both the capsule and the fwupd files
-- `signer.pem` holds the signer key and certificate. CI has it as the `CAPSULE_SIGNER` secret
+- `signer.pem` holds the signer key and certificate. CI has it as the `CAPSULE_SIGNER`
+  secret of the `release` environment, which only `main` can use:
+  `gh secret set CAPSULE_SIGNER --env release < signer.pem`
 - The root and intermediate keys stay offline
 - A leaked signer can't be revoked: the firmware accepts any certificate under the root, and
   doesn't check expiry. With it and root access, anyone can install their own capsule, even one
