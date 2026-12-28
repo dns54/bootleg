@@ -17,16 +17,16 @@ Option variables don't change, only where the options show up.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf    |    1 +
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c            |   65 ++++++++++++++++++++++++++++++++++++------
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h            |   20 +++++++++++++++++++-
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c         |  119 ++++++++++++++++++++++++++++++++--------
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c         |    5 ++++-
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuNVDataStruc.h |    5 +++++
- UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuStrings.uni   |    4 ++++
- UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr  |   31 +++++++++++++++++++++++++++++++
- UefiPayloadPkg/Include/Guid/CfrSetupMenuGuid.h        |    1 +
- 9 files changed, 215 insertions(+), 36 deletions(-)
+ .../CfrSetupMenuDxe/CfrSetupMenuDxe.inf       |   1 +
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c    |  65 ++++++++--
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.h    |  20 ++-
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c | 120 ++++++++++++++----
+ UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuHii.c |   5 +-
+ .../CfrSetupMenuDxe/SetupMenuNVDataStruc.h    |   5 +
+ .../CfrSetupMenuDxe/SetupMenuStrings.uni      |   4 +
+ .../CfrSetupMenuDxe/SystemFeaturesVfr.Vfr     |  31 +++++
+ .../Include/Guid/CfrSetupMenuGuid.h           |   1 +
+ 9 files changed, 215 insertions(+), 37 deletions(-)
  create mode 100644 UefiPayloadPkg/CfrSetupMenuDxe/SystemFeaturesVfr.Vfr
 
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf b/UefiPayloadPkg/CfrSetupMenuDxe/CfrSetupMenuDxe.inf
@@ -42,7 +42,7 @@ index ceaa96be..f4aaf4ed 100644
  
  [Packages]
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c
-index 4c475315..7b3e2fb3 100644
+index 4c475315..6e77a652 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenu.c
 @@ -28,6 +28,8 @@ CfrSetupMenuEntryPoint (
@@ -185,7 +185,7 @@ index 568226b7..649a6d7a 100644
    Register a ReadyToBoot callback that write-locks CFR variables marked
    CFR_OPTFLAG_LOCK_AT_BOOT.
 diff --git a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c
-index 6dc441f5..fda3ac74 100644
+index 6dc441f5..5371da51 100644
 --- a/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c
 +++ b/UefiPayloadPkg/CfrSetupMenuDxe/SetupMenuCfr.c
 @@ -1034,7 +1034,43 @@ CfrProcessCharacterOption (
@@ -242,13 +242,13 @@ index 6dc441f5..fda3ac74 100644
    VOID                *StartOpCodeHandle;
    VOID                *EndOpCodeHandle;
    EFI_IFR_GUID_LABEL  *StartLabel;
-@@ -1057,22 +1095,25 @@ CfrCreateRuntimeComponents (
+@@ -1057,22 +1095,24 @@ CfrCreateRuntimeComponents (
    //
    // Allocate GUIDed markers at runtime component offset in IFR
    //
 -  StartOpCodeHandle = HiiAllocateOpCodeHandle ();
 -  ASSERT (StartOpCodeHandle != NULL);
- 
+-
    EndOpCodeHandle = HiiAllocateOpCodeHandle ();
    ASSERT (EndOpCodeHandle != NULL);
  
@@ -279,7 +279,7 @@ index 6dc441f5..fda3ac74 100644
  
    EndLabel = (EFI_IFR_GUID_LABEL *)HiiCreateGuidOpCode (
                                         EndOpCodeHandle,
-@@ -1092,6 +1133,23 @@ CfrCreateRuntimeComponents (
+@@ -1092,6 +1132,23 @@ CfrCreateRuntimeComponents (
    while (GuidHob != NULL) {
      CfrFormHob = GET_GUID_HOB_DATA (GuidHob);
  
@@ -303,7 +303,7 @@ index 6dc441f5..fda3ac74 100644
      ProcessedLength = 0;
      CfrProcessFormOption (
        CfrFormHob,
-@@ -1156,18 +1214,31 @@ CfrCreateRuntimeComponents (
+@@ -1156,18 +1213,31 @@ CfrCreateRuntimeComponents (
      GuidHob = GetNextGuidHob (&gEfiCfrSetupMenuFormGuid, GET_NEXT_HOB (GuidHob));
    }
  

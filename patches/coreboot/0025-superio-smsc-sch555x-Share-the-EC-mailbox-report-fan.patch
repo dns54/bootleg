@@ -5,14 +5,16 @@ Subject: [PATCH 25/26] superio/smsc/sch555x: Share the EC mailbox, report fans
 
 The OptiPlex 9020 and the sklkbl desktops carry identical copies of the
 SCH5555 EC mailbox code. Move it into the Super I/O driver as
-sch555x_mbox_read() and sch555x_mbox_write().
+sch555x_mbox_read() and sch555x_mbox_write(). A read returns -1 when the EC
+doesn't answer, instead of whatever the data register holds, and the
+boards don't write that back.
 
 Add what's needed to watch the fans of the EC's hardware monitor, whose
 registers follow the SCH5627 (Linux sch5627: count = 5400540 / RPM,
 0xffff when stopped):
 
 - sch555x_fan_failure(): whether a monitored fan is stopped or below
-  its minimum speed, giving a fan one second to spin up. The firmware
+  its minimum speed, giving the fans one second to spin up. The firmware
   programs the minimum of each fan it wants monitored; the others keep
   the reset value 0xffff, so no board needs to list its fans.
 - acpi/fan.asl: an ACPI fan device (PNP0C0B) for each monitored fan, so
@@ -26,23 +28,23 @@ the AML method owns it while the OS runs.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/mainboard/dell/optiplex_9020/Makefile.mk    |    3 +--
- src/mainboard/dell/optiplex_9020/bootblock.c    |    7 +++----
- src/mainboard/dell/optiplex_9020/dsdt.asl       |    2 ++
- src/mainboard/dell/optiplex_9020/mainboard.c    |   36 ++++++++++++++++++------------------
- src/mainboard/dell/optiplex_9020/sch5555_ec.c   |   54 ----------------------------------------
- src/mainboard/dell/optiplex_9020/sch5555_ec.h   |   10 ----------
- src/mainboard/dell/sklkbl_desktops/Makefile.mk  |    2 --
- src/mainboard/dell/sklkbl_desktops/bootblock.c  |   21 ++++++++++-----------
- src/mainboard/dell/sklkbl_desktops/dsdt.asl     |    2 ++
- src/mainboard/dell/sklkbl_desktops/ramstage.c   |   18 +++++++++---------
- src/mainboard/dell/sklkbl_desktops/sch5555_ec.c |   54 ----------------------------------------
- src/mainboard/dell/sklkbl_desktops/sch5555_ec.h |   10 ----------
- src/superio/smsc/sch555x/Makefile.mk            |    4 ++--
- src/superio/smsc/sch555x/acpi/fan.asl           |  114 ++++++++++++++++++++++++++++++++++++++++
- src/superio/smsc/sch555x/ec.c                   |  122 ++++++++++++++++++++++++++++++++++++++++
- src/superio/smsc/sch555x/sch555x.h              |   14 ++++++++++++++
- 16 files changed, 297 insertions(+), 176 deletions(-)
+ src/mainboard/dell/optiplex_9020/Makefile.mk  |   3 +-
+ src/mainboard/dell/optiplex_9020/bootblock.c  |   7 +-
+ src/mainboard/dell/optiplex_9020/dsdt.asl     |   2 +
+ src/mainboard/dell/optiplex_9020/mainboard.c  |  42 +++---
+ src/mainboard/dell/optiplex_9020/sch5555_ec.c |  54 --------
+ src/mainboard/dell/optiplex_9020/sch5555_ec.h |  10 --
+ .../dell/sklkbl_desktops/Makefile.mk          |   2 -
+ .../dell/sklkbl_desktops/bootblock.c          |  21 ++-
+ src/mainboard/dell/sklkbl_desktops/dsdt.asl   |   2 +
+ src/mainboard/dell/sklkbl_desktops/ramstage.c |  24 ++--
+ .../dell/sklkbl_desktops/sch5555_ec.c         |  54 --------
+ .../dell/sklkbl_desktops/sch5555_ec.h         |  10 --
+ src/superio/smsc/sch555x/Makefile.mk          |   4 +-
+ src/superio/smsc/sch555x/acpi/fan.asl         | 114 ++++++++++++++++
+ src/superio/smsc/sch555x/ec.c                 | 128 ++++++++++++++++++
+ src/superio/smsc/sch555x/sch555x.h            |  18 +++
+ 16 files changed, 317 insertions(+), 178 deletions(-)
  delete mode 100644 src/mainboard/dell/optiplex_9020/sch5555_ec.c
  delete mode 100644 src/mainboard/dell/optiplex_9020/sch5555_ec.h
  delete mode 100644 src/mainboard/dell/sklkbl_desktops/sch5555_ec.c
@@ -112,7 +114,7 @@ index 7ec1e9775a3..208a6c7502a 100644
 +	#include <superio/smsc/sch555x/acpi/fan.asl>
  }
 diff --git a/src/mainboard/dell/optiplex_9020/mainboard.c b/src/mainboard/dell/optiplex_9020/mainboard.c
-index f4451aafd93..6c94a5ddbd5 100644
+index f4451aafd93..4e413d9b38c 100644
 --- a/src/mainboard/dell/optiplex_9020/mainboard.c
 +++ b/src/mainboard/dell/optiplex_9020/mainboard.c
 @@ -6,7 +6,7 @@
@@ -124,7 +126,7 @@ index f4451aafd93..6c94a5ddbd5 100644
  
  static void mainboard_enable(struct device *dev)
  {
-@@ -332,7 +332,7 @@ static void apply_hwm_tab(struct hwm_tab_entry *arr, size_t size)
+@@ -332,20 +332,21 @@ static void apply_hwm_tab(struct hwm_tab_entry *arr, size_t size)
  			val += temp_target;
  
  		// Perform write
@@ -133,7 +135,12 @@ index f4451aafd93..6c94a5ddbd5 100644
  
  	}
  }
-@@ -343,9 +343,9 @@ static void sch5555_ec_hwm_init(void *arg)
+ 
+ static void sch5555_ec_hwm_init(void *arg)
+ {
+-	uint8_t chassis_type, saved_2fc;
++	uint8_t chassis_type;
++	int saved_2fc, val;
  
  	printk(BIOS_DEBUG, "OptiPlex 9020 late HWM init\n");
  
@@ -146,25 +153,28 @@ index f4451aafd93..6c94a5ddbd5 100644
  
  	chassis_type = get_chassis_type();
  
-@@ -373,27 +373,27 @@ static void sch5555_ec_hwm_init(void *arg)
+@@ -373,27 +374,30 @@ static void sch5555_ec_hwm_init(void *arg)
  
  	// NOTE: vendor firmware applies these when "max core address" > 2
  	// i think this is always the case
 -	sch5555_mbox_write(1, 0x9e, 0x30);
 -	sch5555_mbox_write(1, 0xeb, sch5555_mbox_read(1, 0xea));
 +	sch555x_mbox_write(1, 0x9e, 0x30);
-+	sch555x_mbox_write(1, 0xeb, sch555x_mbox_read(1, 0xea));
++	val = sch555x_mbox_read(1, 0xea);
++	if (val >= 0)
++		sch555x_mbox_write(1, 0xeb, val);
  
 -	sch5555_mbox_write(1, 0x2fc, saved_2fc);
-+	sch555x_mbox_write(1, 0x2fc, saved_2fc);
++	if (saved_2fc >= 0)
++		sch555x_mbox_write(1, 0x2fc, saved_2fc);
  
  	// Apply full speed fan config if requested or if the chassis type is unknown
  	if (chassis_type == CHASSIS_TYPE_UNKNOWN || get_uint_option("fan_full_speed", 0)) {
  		printk(BIOS_DEBUG, "Setting full fan speed\n");
 -		sch5555_mbox_write(1, 0x80, 0x60 | sch5555_mbox_read(1, 0x80));
 -		sch5555_mbox_write(1, 0x81, 0x60 | sch5555_mbox_read(1, 0x81));
-+		sch555x_mbox_write(1, 0x80, 0x60 | sch555x_mbox_read(1, 0x80));
-+		sch555x_mbox_write(1, 0x81, 0x60 | sch555x_mbox_read(1, 0x81));
++		sch555x_mbox_update(1, 0x80, 0, 0x60);
++		sch555x_mbox_update(1, 0x81, 0, 0x60);
  	}
  
 -	sch5555_mbox_read(1, 0xb8);
@@ -178,9 +188,9 @@ index f4451aafd93..6c94a5ddbd5 100644
 -		sch5555_mbox_write(1, 0x8b, 0x47);
 -		sch5555_mbox_write(1, 0x8c, 0x91);
 +	if ((chassis_type == 4 || chassis_type == 5) && sch555x_mbox_read(1, 0x26) == 0) {
-+		sch555x_mbox_write(1, 0xa0, sch555x_mbox_read(1, 0xa0) & 0xfb);
-+		sch555x_mbox_write(1, 0xa1, sch555x_mbox_read(1, 0xa1) & 0xfb);
-+		sch555x_mbox_write(1, 0xa2, sch555x_mbox_read(1, 0xa2) & 0xfb);
++		sch555x_mbox_update(1, 0xa0, 0x04, 0);
++		sch555x_mbox_update(1, 0xa1, 0x04, 0);
++		sch555x_mbox_update(1, 0xa2, 0x04, 0);
 +		sch555x_mbox_write(1, 0x8a, 0x99);
 +		sch555x_mbox_write(1, 0x8b, 0x47);
 +		sch555x_mbox_write(1, 0x8c, 0x91);
@@ -352,7 +362,7 @@ index 19f1483342a..fabbc9515c2 100644
 +	#include <superio/smsc/sch555x/acpi/fan.asl>
  }
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index b90e71394c2..bad6e4589af 100644
+index b90e71394c2..d608b242832 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
 @@ -6,7 +6,7 @@
@@ -364,7 +374,7 @@ index b90e71394c2..bad6e4589af 100644
  
  void mainboard_silicon_init_params(FSP_SIL_UPD *params)
  {
-@@ -462,7 +462,7 @@ static void apply_hwm_tab(const struct hwm_tab_entry *arr, size_t size)
+@@ -462,22 +462,23 @@ static void apply_hwm_tab(const struct hwm_tab_entry *arr, size_t size)
  			val += temp_target;
  
  		// Perform write
@@ -373,7 +383,14 @@ index b90e71394c2..bad6e4589af 100644
  	}
  }
  
-@@ -475,9 +475,9 @@ static void sch5555_ec_hwm_init(void *arg)
+ static void sch5555_ec_hwm_init(void *arg)
+ {
+-	uint8_t form_fac_id, saved_2fc, core_cnt;
++	uint8_t form_fac_id, core_cnt;
++	int saved_2fc, val;
+ 
+ 	printk(BIOS_DEBUG, "OptiPlex 3050 late HWM init\n");
+ 
  	form_fac_id = gpio_get(GPP_G2) | gpio_get(GPP_G3) << 1;
  	printk(BIOS_DEBUG, "Form Factor ID = %#x\n", form_fac_id);
  
@@ -386,19 +403,22 @@ index b90e71394c2..bad6e4589af 100644
  
  	switch (form_fac_id) {
  	case FORM_FACTOR_MICRO:
-@@ -501,12 +501,12 @@ static void sch5555_ec_hwm_init(void *arg)
+@@ -501,12 +502,15 @@ static void sch5555_ec_hwm_init(void *arg)
  	core_cnt = get_core_cnt();
  	printk(BIOS_DEBUG, "CPU Core Count = %#x\n", core_cnt);
  	if (core_cnt > 2) {
 -		sch5555_mbox_write(1, 0x9e, 0x30);
 -		sch5555_mbox_write(1, 0xeb, sch5555_mbox_read(1, 0xea));
 +		sch555x_mbox_write(1, 0x9e, 0x30);
-+		sch555x_mbox_write(1, 0xeb, sch555x_mbox_read(1, 0xea));
++		val = sch555x_mbox_read(1, 0xea);
++		if (val >= 0)
++			sch555x_mbox_write(1, 0xeb, val);
  	}
  
 -	sch5555_mbox_write(1, 0x2fc, saved_2fc);
 -	sch5555_mbox_read(1, 0xb8);
-+	sch555x_mbox_write(1, 0x2fc, saved_2fc);
++	if (saved_2fc >= 0)
++		sch555x_mbox_write(1, 0x2fc, saved_2fc);
 +	sch555x_mbox_read(1, 0xb8);
  }
  
@@ -492,7 +512,7 @@ index 047fb5cf435..ba676734766 100644
 +ramstage-$(CONFIG_SUPERIO_SMSC_SCH555x) += ramstage.c ec.c
 diff --git a/src/superio/smsc/sch555x/acpi/fan.asl b/src/superio/smsc/sch555x/acpi/fan.asl
 new file mode 100644
-index 00000000000..6799c5bc3b3
+index 00000000000..e94f87fa6b5
 --- /dev/null
 +++ b/src/superio/smsc/sch555x/acpi/fan.asl
 @@ -0,0 +1,114 @@
@@ -612,10 +632,10 @@ index 00000000000..6799c5bc3b3
 +}
 diff --git a/src/superio/smsc/sch555x/ec.c b/src/superio/smsc/sch555x/ec.c
 new file mode 100644
-index 00000000000..fc5b48a517d
+index 00000000000..e0f9774bfb0
 --- /dev/null
 +++ b/src/superio/smsc/sch555x/ec.c
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,128 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#include <arch/io.h>
@@ -625,7 +645,7 @@ index 00000000000..fc5b48a517d
 +#include <types.h>
 +#include "sch555x.h"
 +
-+static int mbox_read_byte(uint8_t addr1, uint16_t addr2)
++int sch555x_mbox_read(uint8_t addr1, uint16_t addr2)
 +{
 +	// clear ec-to-host mailbox
 +	uint8_t tmp = inb(SCH555x_EMI_IOBASE + 1);
@@ -660,12 +680,6 @@ index 00000000000..fc5b48a517d
 +	return inb(SCH555x_EMI_IOBASE + 4);
 +}
 +
-+uint8_t sch555x_mbox_read(uint8_t addr1, uint16_t addr2)
-+{
-+	int val = mbox_read_byte(addr1, addr2);
-+	return val < 0 ? 0xff : (uint8_t)val;
-+}
-+
 +void sch555x_mbox_write(uint8_t addr1, uint16_t addr2, uint8_t val)
 +{
 +	// clear ec-to-host mailbox
@@ -695,13 +709,21 @@ index 00000000000..fc5b48a517d
 +		       addr1, addr2);
 +}
 +
++void sch555x_mbox_update(uint8_t addr1, uint16_t addr2, uint8_t clear, uint8_t set)
++{
++	const int val = sch555x_mbox_read(addr1, addr2);
++
++	if (val >= 0)
++		sch555x_mbox_write(addr1, addr2, (val & ~clear) | set);
++}
++
 +static uint16_t hwm_read16(uint16_t reg)
 +{
 +	/* Reading the LSB latches the MSB */
-+	const int lsb = mbox_read_byte(1, reg);
++	const int lsb = sch555x_mbox_read(1, reg);
 +	if (lsb < 0)
 +		return 0xffff;
-+	const int msb = mbox_read_byte(1, reg + 1);
++	const int msb = sch555x_mbox_read(1, reg + 1);
 +	if (msb < 0)
 +		return 0xffff;
 +	return (uint16_t)(lsb | (msb << 8));
@@ -710,6 +732,7 @@ index 00000000000..fc5b48a517d
 +bool sch555x_fan_failure(void)
 +{
 +	bool failure = false;
++	unsigned int ms = 0;
 +
 +	for (unsigned int i = 0; i < SCH555x_HWM_FANS; i++) {
 +		/* Unmonitored: 0xffff is the reset value, 0 a fan the SCH5555 doesn't have */
@@ -717,9 +740,12 @@ index 00000000000..fc5b48a517d
 +		if (min == 0xffff || min == 0)
 +			continue;
 +
-+		/* The count is the time per revolution: higher is slower. Allow a second to spin up. */
++		/*
++		 * The count is the time per revolution: higher is slower. Allow all fans one
++		 * second to spin up.
++		 */
 +		uint16_t count = hwm_read16(SCH555x_HWM_FAN(i));
-+		for (unsigned int ms = 0; count > min && ms < 1000; ms += 100) {
++		for (; count > min && ms < 1000; ms += 100) {
 +			mdelay(100);
 +			count = hwm_read16(SCH555x_HWM_FAN(i));
 +		}
@@ -739,15 +765,26 @@ index 00000000000..fc5b48a517d
 +	return failure;
 +}
 diff --git a/src/superio/smsc/sch555x/sch555x.h b/src/superio/smsc/sch555x/sch555x.h
-index 4af95eca1cf..5298dac9f6c 100644
+index 4af95eca1cf..c911ffb75d7 100644
 --- a/src/superio/smsc/sch555x/sch555x.h
 +++ b/src/superio/smsc/sch555x/sch555x.h
-@@ -58,6 +58,20 @@ void sch555x_emi_write8(uint16_t addr, uint8_t val);
+@@ -3,6 +3,7 @@
+ #ifndef SUPERIO_SCH555x_H
+ #define SUPERIO_SCH555x_H
+ 
++#include <device/pnp_type.h>
+ #include <types.h>
+ 
+ // Global registers
+@@ -58,6 +59,23 @@ void sch555x_emi_write8(uint16_t addr, uint8_t val);
  void sch555x_emi_write16(uint16_t addr, uint16_t val);
  void sch555x_emi_write32(uint16_t addr, uint32_t val);
  
-+uint8_t sch555x_mbox_read(uint8_t addr1, uint16_t addr2);
++/* Returns -1 if the EC doesn't answer: don't write that back */
++int sch555x_mbox_read(uint8_t addr1, uint16_t addr2);
 +void sch555x_mbox_write(uint8_t addr1, uint16_t addr2, uint8_t val);
++/* Clear and set bits. Leaves the register alone if it can't be read. */
++void sch555x_mbox_update(uint8_t addr1, uint16_t addr2, uint8_t clear, uint8_t set);
 +
 +/*
 + * Hardware monitor fans (mailbox bank 1), 16-bit, LSB first. The count is the time per

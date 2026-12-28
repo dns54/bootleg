@@ -27,8 +27,9 @@ Enabled) and "Clear Intrusion Warning" options. While an intrusion is
 latched and the option isn't Disabled, measure it into PCR 1, so
 secrets sealed to PCR 1 don't unseal. With Enabled, it is also shown as
 a POST alert. Clear Intrusion Warning clears the latch on the next
-boot. This runs at BS_DEV_ENUMERATE, before the SPI lockdown blocks
-the option writes from outside SMM.
+boot, at BS_DEV_ENUMERATE, before the SPI lockdown blocks the option
+writes from outside SMM. The measurement runs at BS_POST_DEVICE, when
+the TPM is ready.
 
 Removing the coin cell clears the latch with the rest of the RTC well.
 So while the option isn't Disabled, also measure a loss of RTC power
@@ -432,7 +433,7 @@ index 00000000000..1c6da0a1273
 +
 +#endif
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index 26d93c8f97a..fa600887285 100644
+index cadfc03c41c..ee1dee154df 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
 @@ -1,17 +1,23 @@
@@ -468,7 +469,7 @@ index 26d93c8f97a..fa600887285 100644
  
  void mainboard_silicon_init_params(FSP_SIL_UPD *params)
  {
-@@ -608,6 +616,110 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
+@@ -612,6 +620,110 @@ void mainboard_azalia_program_runtime_verbs(u8 *base, u32 viddid)
  		AZALIA_PIN_CFG(0, 0x14, AZALIA_PIN_CFG_NC(0)),
  	};
  

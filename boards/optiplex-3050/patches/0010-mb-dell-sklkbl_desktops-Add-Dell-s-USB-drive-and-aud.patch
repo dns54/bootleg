@@ -137,7 +137,7 @@ index 0ad6505ae1..c264ad781c 100644
  };
  
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index b62a78abac..3f400f82b5 100644
+index 84fc8437e7..cadfc03c41 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
 @@ -5,14 +5,19 @@
@@ -160,7 +160,7 @@ index b62a78abac..3f400f82b5 100644
  #include "../../../include/variant/gpio.h"
  #include <superio/smsc/sch555x/sch555x.h>
  
-@@ -563,3 +568,46 @@ static void sch5555_ac_recovery(void *arg)
+@@ -567,3 +572,46 @@ static void sch5555_ac_recovery(void *arg)
  }
  
  BOOT_STATE_INIT_ENTRY(BS_DEV_INIT_CHIPS, BS_ON_EXIT, sch5555_ac_recovery, NULL);

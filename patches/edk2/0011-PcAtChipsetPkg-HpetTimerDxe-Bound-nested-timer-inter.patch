@@ -96,10 +96,10 @@ index 125eea0aab..b77638f575 100644
  [Protocols]
    gEfiTimerArchProtocolGuid                     ## PRODUCES
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dsc b/UefiPayloadPkg/UefiPayloadPkg.dsc
-index 0b1f70cfff..c89411c14b 100644
+index 4655fe50b8..9ea809f4de 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dsc
 +++ b/UefiPayloadPkg/UefiPayloadPkg.dsc
-@@ -1541,7 +1541,10 @@
+@@ -1547,7 +1547,10 @@
    UefiCpuPkg/CpuDxe/CpuDxe.inf
  
  !if $(TIMER_SUPPORT) == "HPET"

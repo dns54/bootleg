@@ -28,7 +28,7 @@ Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
  1 file changed, 27 insertions(+)
 
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index 93dd73ead6..b62a78abac 100644
+index a4c799fa5d..84fc8437e7 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
 @@ -4,9 +4,14 @@
@@ -46,7 +46,7 @@ index 93dd73ead6..b62a78abac 100644
  #include <soc/ramstage.h>
  #include "../../../include/variant/gpio.h"
  #include <superio/smsc/sch555x/sch555x.h>
-@@ -536,3 +541,25 @@ static void sch5555_ec_hwm_init(void *arg)
+@@ -540,3 +545,25 @@ static void sch5555_ec_hwm_init(void *arg)
  }
  
  BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_EXIT, sch5555_ec_hwm_init, NULL);

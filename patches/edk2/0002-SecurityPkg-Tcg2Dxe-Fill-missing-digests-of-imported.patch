@@ -24,7 +24,7 @@ TPM2 case is more advanced and is more complicated:
 
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Link: https://github.com/Dasharo/edk2/commit/27b3afc03924cc029d175269025a3af2921dee9c
-[Deividas Nastajus: only the Tcg2Dxe part, adapted to upstream Tcg2Dxe]
+[Deividas Nastajus: only the Tcg2Dxe part, adapted to upstream Tcg2Dxe; the previous patch creates the HOBs. Also stop offering the TCG 1.2 log format, even with an active SHA-1 bank]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c |  297 ++++++++++++++++++++++++++++---------

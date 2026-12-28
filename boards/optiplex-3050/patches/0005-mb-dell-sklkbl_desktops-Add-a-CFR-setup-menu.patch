@@ -223,7 +223,7 @@ index 0000000000..ba6ea47819
 +	cfr_write_setup_menu(cfr_root, sm_root);
 +}
 diff --git a/src/mainboard/dell/sklkbl_desktops/ramstage.c b/src/mainboard/dell/sklkbl_desktops/ramstage.c
-index bad6e4589a..93dd73ead6 100644
+index d608b24283..a4c799fa5d 100644
 --- a/src/mainboard/dell/sklkbl_desktops/ramstage.c
 +++ b/src/mainboard/dell/sklkbl_desktops/ramstage.c
 @@ -1,8 +1,11 @@
@@ -256,8 +256,8 @@ index bad6e4589a..93dd73ead6 100644
  #define FORM_FACTOR_MICRO	0
  #define FORM_FACTOR_SFF		1
  // Probably DT and MT
-@@ -505,6 +519,18 @@ static void sch5555_ec_hwm_init(void *arg)
- 		sch555x_mbox_write(1, 0xeb, sch555x_mbox_read(1, 0xea));
+@@ -508,6 +522,18 @@ static void sch5555_ec_hwm_init(void *arg)
+ 			sch555x_mbox_write(1, 0xeb, val);
  	}
  
 +	/*
@@ -266,12 +266,12 @@ index bad6e4589a..93dd73ead6 100644
 +	 */
 +	if (get_uint_option("fan_full_speed", false)) {
 +		for (uint16_t reg = 0x80; reg <= 0x82; reg++) {
-+			const uint8_t val = sch555x_mbox_read(1, reg);
-+			if (val != 0xff && (val >> 5) != 0x4)
++			val = sch555x_mbox_read(1, reg);
++			if (val >= 0 && (val >> 5) != 0x4)
 +				sch555x_mbox_write(1, reg, (val & 0x1f) | 0x60);
 +		}
 +	}
 +
- 	sch555x_mbox_write(1, 0x2fc, saved_2fc);
+ 	if (saved_2fc >= 0)
+ 		sch555x_mbox_write(1, 0x2fc, saved_2fc);
  	sch555x_mbox_read(1, 0xb8);
- }

@@ -14,7 +14,8 @@ this SoC code never reads them, so changing them has no effect. Newer
 SoCs read them in soc/intel/common/block/aspm, which this SoC doesn't
 use. Read them when filling the FSP-S root port settings. They apply to
 all root ports, with the devicetree values as the fallback. The option
-values use the same encoding as the devicetree enums (FSP value + 1).
+values use the same encoding as the devicetree enums (FSP value + 1);
+values outside them are ignored.
 Clock PM turns CLKREQ support, ASPM and L1 substates off when disabled,
 matching the CFR dependency; it never enables CLKREQ support on its own
 since boards set it per port depending on wiring.
@@ -51,12 +52,12 @@ stop Wake-on-LAN and USB wake, so the menu default is disabled.
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
  src/soc/intel/skylake/acpi.c            |  6 +++-
- src/soc/intel/skylake/chip.c            | 25 ++++++++++++++----
+ src/soc/intel/skylake/chip.c            | 27 +++++++++++++----
  src/soc/intel/skylake/cpu.c             | 33 ++++++++++++++++++---
  src/soc/intel/skylake/include/soc/cfr.h | 39 +++++++++++++++++++++++++
  src/soc/intel/skylake/include/soc/pm.h  |  6 ++++
- src/soc/intel/skylake/pmc.c             | 17 +++++++++--
- 6 files changed, 113 insertions(+), 13 deletions(-)
+ src/soc/intel/skylake/pmc.c             | 18 ++++++++++--
+ 6 files changed, 116 insertions(+), 13 deletions(-)
 
 diff --git a/src/soc/intel/skylake/acpi.c b/src/soc/intel/skylake/acpi.c
 index 61c7946bc20..f1a8f697471 100644
@@ -90,10 +91,10 @@ index 61c7946bc20..f1a8f697471 100644
  }
  
 diff --git a/src/soc/intel/skylake/chip.c b/src/soc/intel/skylake/chip.c
-index c84eb935b92..34dd2b9ce6c 100644
+index c84eb935b92..377a09075ca 100644
 --- a/src/soc/intel/skylake/chip.c
 +++ b/src/soc/intel/skylake/chip.c
-@@ -298,12 +298,23 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+@@ -298,12 +298,25 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
  	       sizeof(params->PcieRpLtrEnable));
  	memcpy(params->PcieRpHotPlug, config->PcieRpHotPlug,
  	       sizeof(params->PcieRpHotPlug));
@@ -109,10 +110,12 @@ index c84eb935b92..34dd2b9ce6c 100644
 +			params->PcieRpAspm[i] = 0;
 +			params->PcieRpL1Substates[i] = 0;
 +		} else {
-+			const unsigned int aspm = get_uint_option("pciexp_aspm",
-+								  config->pcie_rp_aspm[i]);
-+			const unsigned int l1ss = get_uint_option("pciexp_l1ss",
-+								  config->pcie_rp_l1substates[i]);
++			const unsigned int aspm = get_uint_option_checked("pciexp_aspm",
++				config->pcie_rp_aspm[i],
++				OPTION_RANGE(AspmDisabled, AspmAutoConfig));
++			const unsigned int l1ss = get_uint_option_checked("pciexp_l1ss",
++				config->pcie_rp_l1substates[i],
++				OPTION_RANGE(L1SS_Disabled, L1SS_L1_2));
 +			if (aspm)
 +				params->PcieRpAspm[i] = aspm - 1;
 +			if (l1ss)
@@ -121,7 +124,7 @@ index c84eb935b92..34dd2b9ce6c 100644
  	}
  
  	/*
-@@ -483,8 +494,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
+@@ -483,8 +496,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
  	/* Enable PMC XRAM read */
  	tconfig->PchPmPmcReadDisable = config->PchPmPmcReadDisable;
  
@@ -286,7 +289,7 @@ index f0ce1465623..a98756b6755 100644
 +
  #endif
 diff --git a/src/soc/intel/skylake/pmc.c b/src/soc/intel/skylake/pmc.c
-index 7c8d7c1068a..27028811a13 100644
+index 7c8d7c1068a..f6e680c105b 100644
 --- a/src/soc/intel/skylake/pmc.c
 +++ b/src/soc/intel/skylake/pmc.c
 @@ -9,6 +9,8 @@
@@ -298,13 +301,14 @@ index 7c8d7c1068a..27028811a13 100644
  #include <soc/pci_devs.h>
  #include <soc/pm.h>
  #include <static.h>
-@@ -92,8 +94,19 @@ void pmc_soc_init(struct device *dev)
+@@ -92,8 +94,20 @@ void pmc_soc_init(struct device *dev)
  
  	pmc_set_acpi_mode();
  
 -	config_deep_s3(config->deep_s3_enable_ac, config->deep_s3_enable_dc);
 -	config_deep_s5(config->deep_s5_enable_ac, config->deep_s5_enable_dc);
-+	const unsigned int deep_sx = get_uint_option("deep_sx", UINT_MAX);
++	const unsigned int deep_sx = get_uint_option_checked("deep_sx", UINT_MAX,
++		OPTION_RANGE(DEEP_SX_DISABLED, DEEP_SX_S4_S5));
 +	if (deep_sx == UINT_MAX) {
 +		config_deep_s3(config->deep_s3_enable_ac, config->deep_s3_enable_dc);
 +		config_deep_s5(config->deep_s5_enable_ac, config->deep_s5_enable_dc);

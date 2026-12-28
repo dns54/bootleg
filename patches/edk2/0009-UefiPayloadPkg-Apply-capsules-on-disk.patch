@@ -42,22 +42,22 @@ didn't get from there to an applied update, nor back out of it:
 Link: https://github.com/Dasharo/edk2/commit/3603be5c90a63dac01a046ca0471fd10859baecb
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c        |    9 +++++++++
- UefiPayloadPkg/Include/Coreboot.h                                   |   11 +++++++++++
- UefiPayloadPkg/Include/Library/BlParseLib.h                         |   14 ++++++++++++++
- UefiPayloadPkg/Library/CbParseLib/CbParseLib.c                      |   20 ++++++++++++++++++++
- UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c |    6 ++++++
- UefiPayloadPkg/Library/SblParseLib/SblParseLib.c                    |   17 +++++++++++++++++
- UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c                  |    5 +++--
- UefiPayloadPkg/UefiPayloadPkg.dsc                                   |    2 +-
- UefiPayloadPkg/UefiPayloadPkg.fdf                                   |    2 +-
- 9 files changed, 82 insertions(+), 4 deletions(-)
+ .../DxeCapsuleLibFmp/DxeCapsuleProcessLib.c   |  9 +++++++++
+ UefiPayloadPkg/Include/Coreboot.h             | 11 ++++++++++
+ UefiPayloadPkg/Include/Library/BlParseLib.h   | 14 +++++++++++++
+ .../Library/CbParseLib/CbParseLib.c           | 20 +++++++++++++++++++
+ .../PlatformBootManager.c                     | 12 ++++++++---
+ .../Library/SblParseLib/SblParseLib.c         | 17 ++++++++++++++++
+ .../UefiPayloadEntry/UefiPayloadEntry.c       |  5 +++--
+ UefiPayloadPkg/UefiPayloadPkg.dsc             |  2 +-
+ UefiPayloadPkg/UefiPayloadPkg.fdf             |  2 +-
+ 9 files changed, 85 insertions(+), 7 deletions(-)
 
 diff --git a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
-index 53b1610ffe..a5081f14a2 100644
+index 4c4756a465..f763fe44cb 100644
 --- a/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
 +++ b/MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleProcessLib.c
-@@ -292,6 +292,15 @@ InitCapsulePtr (
+@@ -288,6 +288,15 @@ InitCapsulePtr (
      mCapsuleTotalNumber += CapsuleOnDiskNum;
  
      DEBUG ((DEBUG_INFO, "%a(): loaded %Lu on-disk capsule(s)\n", __func__, (UINT64)CapsuleOnDiskNum));
@@ -74,7 +74,7 @@ index 53b1610ffe..a5081f14a2 100644
  
    DEBUG ((DEBUG_INFO, "mCapsuleTotalNumber - 0x%x\n", mCapsuleTotalNumber));
 diff --git a/UefiPayloadPkg/Include/Coreboot.h b/UefiPayloadPkg/Include/Coreboot.h
-index 2c2320d0ce..56ce1fe98a 100644
+index 2c2320d0ce..d532e049e5 100644
 --- a/UefiPayloadPkg/Include/Coreboot.h
 +++ b/UefiPayloadPkg/Include/Coreboot.h
 @@ -369,4 +369,15 @@ struct cb_tpm_physical_presence {
@@ -116,7 +116,7 @@ index d7954c5ece..1e7e59a762 100644
 +  VOID
 +  );
 diff --git a/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c b/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c
-index 9df0a3deae..1d8fca6fb9 100644
+index 9df0a3deae..724b2f9db3 100644
 --- a/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c
 +++ b/UefiPayloadPkg/Library/CbParseLib/CbParseLib.c
 @@ -1137,3 +1137,23 @@ ParseTpm2EventLog (
@@ -144,9 +144,22 @@ index 9df0a3deae..1d8fca6fb9 100644
 +  return (Mode != NULL) && (Mode->size >= sizeof (*Mode)) && (Mode->boot_mode == CB_BOOT_MODE_FLASH_UPDATE);
 +}
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 3321193242..cdfd97bd3a 100644
+index 3321193242..998d24320d 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
+@@ -542,9 +542,9 @@ PlatformBootManagerAfterConsole (
+   }
+ 
+   //
+-  // Active BOOT_ON_FLASH_UPDATE mode means that at least one capsule has been
+-  // discovered by a bootloader and passed for further processing into EDK which
+-  // created EFI_HOB_TYPE_UEFI_CAPSULE HOB(s).
++  // Active BOOT_ON_FLASH_UPDATE mode means that a bootloader has passed at least
++  // one capsule, for which EDK created EFI_HOB_TYPE_UEFI_CAPSULE HOB(s), or that
++  // the OS has asked for capsules on disk, of which there may be none.
+   //
+   // Process update capsules that weren't processed on the first call to
+   // ProcessCapsules() in PlatformBootManagerBeforeConsole().
 @@ -556,6 +556,12 @@ PlatformBootManagerAfterConsole (
        DEBUG ((DEBUG_ERROR, "%a(): ProcessCapsule() failed with: %r\n", __func__, Status));
      }
@@ -186,10 +199,10 @@ index c901a75568..93e2dba9af 100644
 +  return FALSE;
 +}
 diff --git a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
-index 4cdab037c1..d70ff30d98 100644
+index 9b75b0333a..013261a163 100644
 --- a/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
 +++ b/UefiPayloadPkg/UefiPayloadEntry/UefiPayloadEntry.c
-@@ -735,9 +735,10 @@ _ModuleEntryPoint (
+@@ -796,9 +796,10 @@ _ModuleEntryPoint (
    DEBUG ((DEBUG_INFO, "DxeCoreEntryPoint = 0x%lx\n", DxeCoreEntryPoint));
  
    //
@@ -203,10 +216,10 @@ index 4cdab037c1..d70ff30d98 100644
    }
  
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dsc b/UefiPayloadPkg/UefiPayloadPkg.dsc
-index 62d885bdb1..0b1f70cfff 100644
+index 93b13f249f..4655fe50b8 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dsc
 +++ b/UefiPayloadPkg/UefiPayloadPkg.dsc
-@@ -1262,7 +1262,7 @@
+@@ -1268,7 +1268,7 @@
        FmpDeviceLib|FmpDevicePkg/Library/FmpDeviceLibNull/FmpDeviceLibNull.inf
  !endif
    }

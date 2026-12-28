@@ -10,18 +10,19 @@ the tree in the workspace has no .git, use it as is.
 
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- payloads/external/edk2/git_obtain.bash | 4 ++++
- 1 file changed, 4 insertions(+)
+ payloads/external/edk2/git_obtain.bash | 5 +++++
+ 1 file changed, 5 insertions(+)
 
 diff --git a/payloads/external/edk2/git_obtain.bash b/payloads/external/edk2/git_obtain.bash
-index 384a6e9684b..906112c7aeb 100755
+index 384a6e9684b..dec3e075f3e 100755
 --- a/payloads/external/edk2/git_obtain.bash
 +++ b/payloads/external/edk2/git_obtain.bash
-@@ -20,6 +20,10 @@ REMOTE="$1"
+@@ -20,6 +20,11 @@ REMOTE="$1"
  DEST="$2"
  REF="$3"
  
 +if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
++	echo "Using $DEST as is, it is not a git checkout"
 +	exit 0
 +fi
 +
