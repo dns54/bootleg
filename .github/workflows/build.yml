@@ -51,6 +51,12 @@ jobs:
             echo "::notice::$v is not newer than the latest release $latest, not publishing"
             exit 0
           fi
+          # The first release after 2612281529 trusts only capsule-root-2.pem but is signed with the
+          # old keys. Machines that run it would reject another release signed with them.
+          if [ "$latest" -gt 2612281529 ]; then
+            echo "::error::switch release.sh and CAPSULE_SIGNER to the new keys before the next release"
+            exit 1
+          fi
           echo "new=$v" >> "$GITHUB_OUTPUT"
       - name: Sign
         if: steps.version.outputs.new
