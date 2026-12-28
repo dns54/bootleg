@@ -13,11 +13,15 @@ echo "this one, and merge that instead."
 echo
 echo '| Input | From | To | Commits |'
 echo '|---|---|---|---|'
-for n in $(jq -r '.nodes.root.inputs | keys[]' "$new"); do
+for n in $(jq -rs 'map(.nodes.root.inputs | keys[]) | unique[]' "$old" "$new"); do
   a=$(rev "$old" "$n") b=$(rev "$new" "$n")
-  [ -z "$b" ] || [ "$a" = "$b" ] && continue
+  [ "$a" = "$b" ] && continue
   if [ -z "$a" ]; then
     echo "| $n | (added) | \`${b:0:12}\` | — |"
+    continue
+  fi
+  if [ -z "$b" ]; then
+    echo "| $n | \`${a:0:12}\` | (removed) | — |"
     continue
   fi
   url=$(jq -r --arg n "$n" '(.nodes.root.inputs[$n] | strings) as $k | .nodes[$k].locked | .url // "https://github.com/\(.owner)/\(.repo)"' "$new")
@@ -28,27 +32,34 @@ for n in $(jq -r '.nodes.root.inputs | keys[]' "$new"); do
   echo "| $n | \`${a:0:12}\` | \`${b:0:12}\` | [log]($link) |"
 done
 
-a=$(rev "$old" coreboot) b=$(rev "$new" coreboot)
-[ -z "$a" ] || [ -z "$b" ] || [ "$a" = "$b" ] && exit 0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git clone -q --bare --filter=blob:none https://review.coreboot.org/coreboot "$work/coreboot.git"
-echo
-echo '### coreboot commits in files bootleg patches'
-echo
 shopt -s nullglob
-patches=(patches/coreboot/*.patch boards/*/patches/*.patch)
-files=()
-if [ "${#patches[@]}" -gt 0 ]; then
-  mapfile -t files < <(sed -n -e 's|^--- a/||p' -e 's|^+++ b/||p' "${patches[@]}" | sort -u)
-fi
-if [ "${#files[@]}" -gt 0 ]; then
-  log=$(git -C "$work/coreboot.git" log --oneline --no-decorate "$a..$b" -- "${files[@]}")
-else
-  log=''
-fi
-echo "$(git -C "$work/coreboot.git" rev-list --count "$a..$b") commits in total, $(printf '%s' "$log" | grep -c . || true) of them here:"
-echo
-echo '```'
-echo "${log:-(none)}"
-echo '```'
+
+# List the new commits of an input that touch files its patches change.
+patched_files_log() {
+  local name=$1 url=$2 a b log='' repo=$work/$1.git files=()
+  shift 2
+  a=$(rev "$old" "$name") b=$(rev "$new" "$name")
+  [ -z "$a" ] || [ -z "$b" ] || [ "$a" = "$b" ] && return
+  git clone -q --bare --filter=blob:none "$url" "$repo"
+  # A rebased branch no longer contains the old revision.
+  git -C "$repo" cat-file -e "$a^{commit}" 2>/dev/null || git -C "$repo" fetch -q --filter=blob:none origin "$a"
+  if [ "$#" -gt 0 ]; then
+    mapfile -t files < <(sed -n -e 's|^--- a/||p' -e 's|^+++ b/||p' "$@" | tr -d '\r' | sort -u)
+  fi
+  if [ "${#files[@]}" -gt 0 ]; then
+    log=$(git -C "$repo" log --oneline --no-decorate "$a..$b" -- "${files[@]}")
+  fi
+  echo
+  echo "### $name commits in files bootleg patches"
+  echo
+  echo "$(git -C "$repo" rev-list --count "$a..$b") commits in total, $(printf '%s' "$log" | grep -c . || true) of them here:"
+  echo
+  echo '```'
+  echo "${log:-(none)}"
+  echo '```'
+}
+
+patched_files_log coreboot https://review.coreboot.org/coreboot patches/coreboot/*.patch boards/*/patches/*.patch
+patched_files_log edk2 https://github.com/MrChromebox/edk2 patches/edk2/*.patch

@@ -30,10 +30,11 @@ rm -rf dist && mkdir -p dist
 cap=bootleg-$board-$version.cap
 gencap --encode --output "dist/$cap" --guid "$guid" --capflag PersistAcrossReset \
   --fw-version "$version" --lsv "$version" result/coreboot.rmap.rom
-# The firmware accepts only capsules that chain to capsule-root.pem. On a bad signature
-# GenerateCapsule --decode prints a warning and still exits 0, so check its output.
-gencap --decode --output "$work/check" "dist/$cap" > "$work/check.log" 2>&1
-if grep -qi 'verification failed' "$work/check.log"; then
+# The firmware accepts only capsules that chain to capsule-root.pem. GenerateCapsule --decode exits
+# 0 even if the signature is bad or missing, so check that it found one and had no complaints.
+if ! gencap --verbose --decode --output "$work/check" "dist/$cap" > "$work/check.log" 2>&1 ||
+  ! grep -q '^EFI_FIRMWARE_IMAGE_AUTHENTICATION' "$work/check.log" ||
+  grep -qiE 'warning|error|fail' "$work/check.log"; then
   cat "$work/check.log" >&2
   exit 1
 fi
