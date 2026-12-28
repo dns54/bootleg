@@ -14,26 +14,26 @@ Upstream-Status: Pending
 Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
 Signed-off-by: Michał Żygowski <michal.zygowski@3mdeb.com>
 Link: https://github.com/Dasharo/coreboot/commit/025839f116c107b1b4c56fc63b85aea62bafa163
-[Deividas Nastajus: tspi_measure_cache_to_pcr() in crtm.c adapted by hand; tpm2_log_startup_locality() left out, nothing calls it; check digest length before incrementing num_entries in log.c and guard NULL/zero-length digests in tspi.c, log.c, log-tpm1.c, and tlcl1_extend()]
+[Deividas Nastajus: tspi_measure_cache_to_pcr() in crtm.c adapted by hand; tpm2_log_startup_locality() left out, nothing calls it; check digest length before incrementing num_entries in log.c and guard NULL/zero-length digests in tspi.c, log.c, log-tpm1.c, and tlcl1_extend(); keep upstream's memcpy_checked() in log-tpm1.c, with the length taken from the hash type]
 Signed-off-by: Deividas Nastajus <16858119+dns54@users.noreply.github.com>
 ---
- src/security/tpm/tspi.h            |   32 ++++++++++++--------------------
- src/security/tpm/tspi/crtm.c       |   18 +++++++++++-------
- src/security/tpm/tspi/log-tpm1.c   |   31 ++++++++++++++++++++-----------
- src/security/tpm/tspi/log-tpm2.c   |   25 +++++++++++--------------
- src/security/tpm/tspi/log.c        |   45 ++++++++++++++++++++++++++---------------
- src/security/tpm/tspi/logs.h       |   23 ++++++++---------------
- src/security/tpm/tspi/tspi.c       |   18 ++++++++++++------
- src/security/tpm/tss.h             |   13 ++++++++++---
- src/security/tpm/tss/tcg-1.2/tss.c |   10 +++++-----
- src/security/tpm/tss/tcg-2.0/tss.c |   13 ++++---------
- src/security/tpm/tss1.h            |    6 +++---
- src/security/tpm/tss2.h            |    6 +++---
- src/security/vboot/tpm_common.c    |   14 ++++++++------
- 13 files changed, 135 insertions(+), 119 deletions(-)
+ src/security/tpm/tspi.h            | 32 +++++++++---------------
+ src/security/tpm/tspi/crtm.c       | 18 ++++++++------
+ src/security/tpm/tspi/log-tpm1.c   | 33 ++++++++++++++++---------
+ src/security/tpm/tspi/log-tpm2.c   | 25 +++++++++----------
+ src/security/tpm/tspi/log.c        | 39 +++++++++++++++++++-----------
+ src/security/tpm/tspi/logs.h       | 23 ++++++------------
+ src/security/tpm/tspi/tspi.c       | 18 +++++++++-----
+ src/security/tpm/tss.h             | 13 +++++++---
+ src/security/tpm/tss/tcg-1.2/tss.c | 10 ++++----
+ src/security/tpm/tss/tcg-2.0/tss.c | 13 +++-------
+ src/security/tpm/tss1.h            |  6 ++---
+ src/security/tpm/tss2.h            |  6 ++---
+ src/security/vboot/tpm_common.c    | 14 ++++++-----
+ 13 files changed, 134 insertions(+), 116 deletions(-)
 
 diff --git a/src/security/tpm/tspi.h b/src/security/tpm/tspi.h
-index f56f6bbb7c3..b570b995002 100644
+index f56f6bbb7c3..52716f7228a 100644
 --- a/src/security/tpm/tspi.h
 +++ b/src/security/tpm/tspi.h
 @@ -141,15 +141,15 @@ static inline void tpm_log_copy_entries(const void *from, void *to)
@@ -152,7 +152,7 @@ index f9020b1eed6..3e60bbd1166 100644
  		}
  	}
 diff --git a/src/security/tpm/tspi/log-tpm1.c b/src/security/tpm/tspi/log-tpm1.c
-index 3603b8c8fcb..ebb95feb752 100644
+index 1d95f31ff72..a143f83bc2f 100644
 --- a/src/security/tpm/tspi/log-tpm1.c
 +++ b/src/security/tpm/tspi/log-tpm1.c
 @@ -83,10 +83,7 @@ void tpm1_log_dump(void)
@@ -189,16 +189,18 @@ index 3603b8c8fcb..ebb95feb752 100644
  		return;
  	}
  
-@@ -118,7 +126,7 @@ void tpm1_log_add_table_entry(const char *name, const uint32_t pcr,
- 	tce->pcr = htole32(pcr);
- 	tce->event_type = htole32(EV_ACTION);
+@@ -113,7 +121,9 @@ void tpm1_log_add_table_entry(const char *name, const uint32_t pcr,
+ 	}
  
--	memcpy(tce->digest, digest, digest_len);
-+	memcpy(tce->digest, digests[0].hash, TPM_1_LOG_DIGEST_MAX_LENGTH);
- 
- 	tce->data_length = htole32(TPM_1_LOG_DATA_MAX_LENGTH);
- 	strncpy((char *)tce->data, name, sizeof(tce->data) - 1);
-@@ -143,8 +151,7 @@ void tpm1_preram_log_clear(void)
+ 	tce = &tclt->entries[le16toh(tclt->vendor.num_entries)];
+-	if (!memcpy_checked(tce->digest, sizeof(tce->digest), digest, digest_len, digest_len)) {
++	const size_t digest_len = vb2_digest_size(digests[0].hash_type);
++	if (!memcpy_checked(tce->digest, sizeof(tce->digest), digests[0].hash, digest_len,
++			    digest_len)) {
+ 		printk(BIOS_WARNING, "TPM LOG: invalid digest length %zu\n", digest_len);
+ 		return;
+ 	}
+@@ -145,8 +155,7 @@ void tpm1_preram_log_clear(void)
  	tclt->vendor.num_entries = htole16(0);
  }
  
@@ -208,7 +210,7 @@ index 3603b8c8fcb..ebb95feb752 100644
  {
  	struct tpm_1_log_table *tclt;
  	struct tpm_1_log_entry *tce;
-@@ -158,9 +165,11 @@ int tpm1_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
+@@ -160,9 +169,11 @@ int tpm1_log_get(int entry_idx, int *pcr, const uint8_t **digest_data,
  
  	tce = &tclt->entries[entry_idx];
  
@@ -291,7 +293,7 @@ index 17f0b75de0d..c6eefba7173 100644
  	return 0;
  }
 diff --git a/src/security/tpm/tspi/log.c b/src/security/tpm/tspi/log.c
-index 51930a16425..3fcb83db8b4 100644
+index 51930a16425..972f976f6b8 100644
 --- a/src/security/tpm/tspi/log.c
 +++ b/src/security/tpm/tspi/log.c
 @@ -58,9 +58,7 @@ void tpm_cb_log_dump(void)
@@ -311,38 +313,35 @@ index 51930a16425..3fcb83db8b4 100644
  
 -	struct tpm_cb_log_entry *tce = &tclt->entries[tclt->num_entries++];
 -	strscpy(tce->name, name, TPM_CB_LOG_PCR_HASH_NAME);
--
--	tce->pcr = pcr;
--
--	if (digest_len > TPM_CB_LOG_DIGEST_MAX_LENGTH) {
 +	if (!digests || digests[0].hash_type == VB2_HASH_INVALID || !digests[0].hash) {
 +		printk(BIOS_WARNING, "TPM LOG: no digests provided\n");
 +		return;
 +	}
-+
+ 
+-	tce->pcr = pcr;
 +	if (digests[1].hash_type != VB2_HASH_INVALID) {
 +		printk(BIOS_WARNING, "TPM LOG: coreboot log can't handle multiple banks\n");
 +		return;
 +	}
-+
+ 
+-	if (digest_len > TPM_CB_LOG_DIGEST_MAX_LENGTH) {
 +	size_t digest_len = vb2_digest_size(digests[0].hash_type);
 +	if (digest_len == 0 || digest_len > TPM_CB_LOG_DIGEST_MAX_LENGTH) {
  		printk(BIOS_WARNING, "TPM LOG: PCR digest too long for log entry\n");
  		return;
  	}
-+
+ 
 +	struct tpm_cb_log_entry *tce = &tclt->entries[tclt->num_entries++];
 +	strscpy(tce->name, name, TPM_CB_LOG_PCR_HASH_NAME);
 +
 +	tce->pcr = pcr;
- 
++
  	strscpy(tce->digest_type,
 -		vb2_get_hash_algorithm_name(digest_algo),
 +		vb2_get_hash_algorithm_name(digests[0].hash_type),
  		TPM_CB_LOG_PCR_HASH_LEN);
--	tce->digest_length = digest_len;
+ 	tce->digest_length = digest_len;
 -	memcpy(tce->digest, digest, tce->digest_length);
-+	tce->digest_length = digest_len;
 +	memcpy(tce->digest, digests[0].hash, tce->digest_length);
  }
  
@@ -439,7 +438,7 @@ index bc4f6d46757..71f81148c82 100644
  
  static inline uint16_t tpm2_alg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
 diff --git a/src/security/tpm/tspi/tspi.c b/src/security/tpm/tspi/tspi.c
-index 5db09df2aec..1725938bb3d 100644
+index 5db09df2aec..14664399234 100644
 --- a/src/security/tpm/tspi/tspi.c
 +++ b/src/security/tpm/tspi/tspi.c
 @@ -219,13 +219,14 @@ tpm_result_t tpm_clear_and_reenable(void)
@@ -492,7 +491,7 @@ index 5db09df2aec..1725938bb3d 100644
  }
  #endif /* VBOOT_LIB */
 diff --git a/src/security/tpm/tss.h b/src/security/tpm/tss.h
-index c9aec082620..ac77d3b50d3 100644
+index c9aec082620..1a0de8cb076 100644
 --- a/src/security/tpm/tss.h
 +++ b/src/security/tpm/tss.h
 @@ -10,6 +10,7 @@
@@ -531,7 +530,7 @@ index c9aec082620..ac77d3b50d3 100644
  
  extern tis_sendrecv_fn tlcl_tis_sendrecv;
 diff --git a/src/security/tpm/tss/tcg-1.2/tss.c b/src/security/tpm/tss/tcg-1.2/tss.c
-index 04a02682a98..d050aa6b83e 100644
+index 04a02682a98..02bfcb6e6fb 100644
 --- a/src/security/tpm/tss/tcg-1.2/tss.c
 +++ b/src/security/tpm/tss/tcg-1.2/tss.c
 @@ -318,18 +318,18 @@ tpm_result_t tlcl1_set_global_lock(void)
@@ -559,7 +558,7 @@ index 04a02682a98..d050aa6b83e 100644
  	return tlcl1_send_receive(cmd.buffer, response, sizeof(response));
  }
 diff --git a/src/security/tpm/tss/tcg-2.0/tss.c b/src/security/tpm/tss/tcg-2.0/tss.c
-index 6d9afc7926d..7f722a561e4 100644
+index cb63c8d46fd..63e47fb3852 100644
 --- a/src/security/tpm/tss/tcg-2.0/tss.c
 +++ b/src/security/tpm/tss/tcg-2.0/tss.c
 @@ -140,18 +140,13 @@ static TPM_ALG_ID tpmalg_from_vb2_hash(enum vb2_hash_algorithm hash_type)
@@ -625,7 +624,7 @@ index 9894e80b200..1f6c48c7287 100644
  
  #endif /* TSS1_H_ */
 diff --git a/src/security/tpm/tss2.h b/src/security/tpm/tss2.h
-index 8fa475004d2..101b6e88dbc 100644
+index 6154c3707c4..539edf09e29 100644
 --- a/src/security/tpm/tss2.h
 +++ b/src/security/tpm/tss2.h
 @@ -4,7 +4,6 @@
@@ -636,7 +635,7 @@ index 8fa475004d2..101b6e88dbc 100644
  
  #include <security/tpm/tss/tcg-2.0/tss_structures.h>
  #include <security/tpm/tss_errors.h>
-@@ -82,6 +81,8 @@ tpm_result_t tlcl2_disable_platform_hierarchy(void);
+@@ -84,6 +83,8 @@ tpm_result_t tlcl2_disable_platform_hierarchy(void);
   * based on TPM family.
   */
  
@@ -645,7 +644,7 @@ index 8fa475004d2..101b6e88dbc 100644
  tpm_result_t tlcl2_save_state(void);
  tpm_result_t tlcl2_resume(void);
  tpm_result_t tlcl2_startup(void);
-@@ -92,7 +93,6 @@ tpm_result_t tlcl2_assert_physical_presence(void);
+@@ -94,7 +95,6 @@ tpm_result_t tlcl2_assert_physical_presence(void);
  tpm_result_t tlcl2_physical_presence_cmd_enable(void);
  tpm_result_t tlcl2_finalize_physical_presence(void);
  tpm_result_t tlcl2_force_clear(void);
